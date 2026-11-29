@@ -4,7 +4,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Input as TextField } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { AuthSplit } from './auth-split'
+import { Clock } from 'lucide-react'
 import { SetupDialog, looksLikeEmail } from './setup-dialog'
 import { PrintleLogo } from '@/components/logo'
 import { ThemeToggle } from './theme-toggle'
@@ -16,12 +16,6 @@ export type { LoginProps }
 function isSetupPreview(hash = typeof location === 'undefined' ? '' : location.hash) {
   return hash.startsWith('#setup')
 }
-
-const signInSteps = [
-  { id: 'signin', label: 'Sign in', current: true },
-  { id: 'upload', label: 'Upload a PDF' },
-  { id: 'release', label: 'Release it at the printer' },
-]
 
 export function Login({ onLogin, theme, notice }: LoginProps) {
   const [error, setError] = useState('')
@@ -65,68 +59,84 @@ export function Login({ onLogin, theme, notice }: LoginProps) {
     }
   }
 
-  return (
-    <main className="flex min-h-svh flex-col bg-background text-foreground">
-      <header className="topbar">
-        <div>
-          <span className="brand-logo h-7 w-auto">
-            <PrintleLogo />
-          </span>
-        </div>
-        <ThemeToggle theme={theme} />
-      </header>
-      <div className="flex flex-1 items-center justify-center p-6">
-        {setupRequired ? (
+  if (setupRequired) {
+    return (
+      <main className="flex min-h-svh flex-col bg-background text-foreground">
+        <header className="topbar">
+          <div>
+            <span className="brand-logo h-7 w-auto">
+              <PrintleLogo />
+            </span>
+          </div>
+          <ThemeToggle theme={theme} />
+        </header>
+        <div className="flex flex-1 items-center justify-center p-6">
           <SetupDialog preview={setupPreview} onComplete={onLogin} />
-        ) : (
-          <AuthSplit label="Sign in" title="Sign in" steps={signInSteps}>
-            <form className="grid content-start gap-4" noValidate onSubmit={submit}>
-              <div className="grid gap-1.5">
-                <h2 className="text-lg font-semibold tracking-tight">Sign in to printLe</h2>
-                <p className="text-muted-foreground m-0 text-sm">Use the account provided by your administrator.</p>
-              </div>
-              <div className="grid gap-2">
-                <Label htmlFor="login-email">Email</Label>
-                <TextField
-                  id="login-email"
-                  name="email"
-                  type="email"
-                  autoComplete="username"
-                  required
-                  autoFocus
-                  aria-invalid={error.includes('email') || undefined}
-                />
-              </div>
-              <div className="grid gap-2">
-                <Label htmlFor="login-password">Password</Label>
-                <TextField
-                  id="login-password"
-                  name="password"
-                  type="password"
-                  autoComplete="current-password"
-                  required
-                />
-              </div>
-              {notice && (
-                <Alert role="status">
-                  <AlertDescription>{notice}</AlertDescription>
-                </Alert>
-              )}
-              {error && (
-                <Alert variant="destructive" role="alert">
-                  <AlertDescription>{error}</AlertDescription>
-                </Alert>
-              )}
-              <Button type="submit" className="w-full" disabled={busy}>
-                {busy ? 'Signing in…' : 'Sign in'}
-              </Button>
-              <a href="#preview" className="text-muted-foreground text-sm underline-offset-4 hover:underline">
-                Open dashboard preview
-              </a>
-            </form>
-          </AuthSplit>
-        )}
+        </div>
+      </main>
+    )
+  }
+
+  return (
+    <main className="relative flex min-h-svh flex-col items-center justify-center gap-7 bg-background px-4 py-12 text-foreground">
+      <div className="absolute top-3 right-3">
+        <ThemeToggle theme={theme} />
       </div>
+      <PrintleLogo className="h-auto w-36" />
+      <form
+        aria-label="Sign in"
+        className="grid w-full max-w-sm gap-4 rounded-xl border bg-card p-8 shadow-sm"
+        noValidate
+        onSubmit={submit}
+      >
+        <div className="grid gap-1.5">
+          <h1 className="m-0 text-xl font-semibold tracking-tight">Welcome back</h1>
+          <p className="text-muted-foreground m-0 text-sm">Use the account your administrator gave you.</p>
+        </div>
+        {notice && (
+          <div role="status" className="flex items-center gap-2.5 rounded-md bg-brand/10 px-3 py-2.5 text-sm text-foreground">
+            <Clock className="size-4 shrink-0 text-brand" aria-hidden="true" />
+            <span>{notice}</span>
+          </div>
+        )}
+        <div className="grid gap-2">
+          <Label htmlFor="login-email">Email</Label>
+          <TextField
+            id="login-email"
+            name="email"
+            type="email"
+            autoComplete="username"
+            placeholder="you@example.org"
+            required
+            autoFocus
+            aria-invalid={error.includes('email') || undefined}
+          />
+        </div>
+        <div className="grid gap-2">
+          <Label htmlFor="login-password">Password</Label>
+          <TextField
+            id="login-password"
+            name="password"
+            type="password"
+            autoComplete="current-password"
+            required
+          />
+        </div>
+        {error && (
+          <Alert variant="destructive" role="alert">
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
+        )}
+        <Button type="submit" variant="brand" size="lg" className="w-full" disabled={busy}>
+          {busy ? 'Signing in…' : 'Sign in'}
+        </Button>
+      </form>
+      <p className="text-muted-foreground m-0 text-sm">Forgot your password? Ask your administrator.</p>
+      {import.meta.env.DEV && (
+        <a href="#preview" className="text-muted-foreground text-xs underline-offset-4 hover:underline">
+          Open dashboard preview
+        </a>
+      )}
     </main>
   )
 }

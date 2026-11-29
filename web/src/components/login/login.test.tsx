@@ -27,10 +27,9 @@ afterEach(() => {
 test('renders login with required auth controls and no app sidebar', () => {
   render(<Login onLogin={async () => {}} theme={mockTheme} />)
 
-  const signIn = screen.getByRole('region', { name: 'Sign in' })
-  expect(screen.getByRole('heading', { name: 'Sign in to printLe' })).toBeInTheDocument()
-  expect(within(signIn).getByText('Upload a PDF')).toBeInTheDocument()
-  expect(within(signIn).getByText('Release it at the printer')).toBeInTheDocument()
+  expect(screen.getByRole('form', { name: 'Sign in' })).toBeInTheDocument()
+  expect(screen.getByRole('heading', { name: 'Welcome back' })).toBeInTheDocument()
+  expect(screen.queryByText('Upload a PDF')).not.toBeInTheDocument()
   expect(screen.getByLabelText('Email')).toBeInTheDocument()
   expect(screen.getByLabelText('Password')).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Sign in' })).toBeInTheDocument()

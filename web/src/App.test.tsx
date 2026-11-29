@@ -14,7 +14,7 @@ test('shows login and reports invalid credentials', async () => {
   fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ token: 'csrf' }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
   fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ error: 'Invalid email or password' }), { status: 401, headers: { 'Content-Type': 'application/json' } }))
   render(<App />)
-  await screen.findByRole('heading', { name: 'Sign in to printLe' })
+  await screen.findByRole('heading', { name: 'Welcome back' })
   await userEvent.type(screen.getByLabelText('Email'), 'user@example.com')
   await userEvent.type(screen.getByLabelText('Password'), 'wrong-password')
   await userEvent.click(screen.getByRole('button', { name: 'Sign in' }))
@@ -26,7 +26,7 @@ test('shows an inline error for an invalid login email', async () => {
   fetchMock.mockResolvedValueOnce(new Response('{}', { status: 401, headers: { 'Content-Type': 'application/json' } }))
   fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ required: false }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
   render(<App />)
-  await screen.findByRole('heading', { name: 'Sign in to printLe' })
+  await screen.findByRole('heading', { name: 'Welcome back' })
   await userEvent.type(screen.getByLabelText('Email'), 'afhjdsufhdsf')
   await userEvent.type(screen.getByLabelText('Password'), 'any-password')
   await userEvent.click(screen.getByRole('button', { name: 'Sign in' }))
@@ -79,9 +79,9 @@ test('shows a skeleton until the signed-in session is known', async () => {
   render(<App />)
   expect(screen.getByRole('main', { name: 'Loading' })).toHaveAttribute('aria-busy', 'true')
   expect(screen.getByLabelText('Loading allowance')).toBeInTheDocument()
-  expect(screen.queryByRole('heading', { name: 'Sign in to printLe' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('heading', { name: 'Welcome back' })).not.toBeInTheDocument()
   releaseMe(new Response('{}', { status: 401, headers: { 'Content-Type': 'application/json' } }))
-  expect(await screen.findByRole('heading', { name: 'Sign in to printLe' })).toBeInTheDocument()
+  expect(await screen.findByRole('heading', { name: 'Welcome back' })).toBeInTheDocument()
 })
 
 test('renders a dashboard preview with sample jobs', async () => {
@@ -375,7 +375,7 @@ test('sends an expired session back to sign-in', async () => {
     return new Response('{}', { status: 404 })
   })
   render(<App />)
-  expect(await screen.findByRole('heading', { name: 'Sign in to printLe' })).toBeInTheDocument()
+  expect(await screen.findByRole('heading', { name: 'Welcome back' })).toBeInTheDocument()
   expect(screen.getByRole('status')).toHaveTextContent('Your session ended. Sign in again.')
 })
 
