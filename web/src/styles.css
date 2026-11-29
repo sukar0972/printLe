@@ -905,7 +905,7 @@ html .settings-panel, html .report-table { border-radius: var(--radius); box-sha
   height: 32px;
 }
 .page-tune-segments button[aria-pressed="true"] { color: var(--ink); }
-.page-tune-segments button:focus-visible, .page-tune-scrub-label:focus-visible, .page-tune-menu > button:focus-visible, .page-tune-pop button:focus-visible, .page-tune-custom:focus-visible {
+.page-tune-segments button:focus-visible, .page-tune-menu > button:focus-visible, .page-tune-pop button:focus-visible, .page-tune-custom:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: -2px;
 }

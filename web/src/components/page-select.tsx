@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 
 /* Compact page selector for the print box.
-   Number fields scrub: drag the label, use arrow keys (shift for ×10), or type. */
+   Number fields scrub: drag the label, use arrow up or down in the field (shift for ×10), or type. */
 
 export type PageMode = 'all' | 'page' | 'range'
 export type PageKind = 'all' | 'odd' | 'even'
@@ -83,12 +83,7 @@ function ScrubField({
   return (
     <div className={active ? 'page-tune-scrub is-active' : 'page-tune-scrub'}>
       <span
-        role="slider"
-        aria-label={label}
-        aria-valuenow={value}
-        aria-valuemin={min}
-        aria-valuemax={max}
-        tabIndex={0}
+        aria-hidden="true"
         className="page-tune-scrub-label"
         onPointerDown={(event) => {
           event.preventDefault()
@@ -101,23 +96,27 @@ function ScrubField({
         }}
         onPointerUp={() => { drag.current = null }}
         onPointerCancel={() => { drag.current = null }}
-        onKeyDown={(event) => {
-          const step = event.shiftKey ? 10 : 1
-          if (event.key === 'ArrowUp' || event.key === 'ArrowRight') {
-            event.preventDefault()
-            updateValue(clamp(value + step, min, max))
-          } else if (event.key === 'ArrowDown' || event.key === 'ArrowLeft') {
-            event.preventDefault()
-            updateValue(clamp(value - step, min, max))
-          }
-        }}
       >
         {label}
       </span>
       <input
         inputMode="numeric"
         autoComplete="off"
-        aria-label={`${label} value`}
+        role="spinbutton"
+        aria-label={label}
+        aria-valuenow={value}
+        aria-valuemin={min}
+        aria-valuemax={max}
+        onKeyDown={(event) => {
+          const step = event.shiftKey ? 10 : 1
+          if (event.key === 'ArrowUp') {
+            event.preventDefault()
+            updateValue(clamp(value + step, min, max))
+          } else if (event.key === 'ArrowDown') {
+            event.preventDefault()
+            updateValue(clamp(value - step, min, max))
+          }
+        }}
         required
         value={empty ? '' : value}
         onChange={(event) => {
@@ -238,9 +237,16 @@ export function PageSelect() {
             </svg>
           </button>
           {menuOpen && (
-            <div id={listId} className="page-tune-pop" role="listbox" aria-label="Page filters">
+            <div id={listId} className="page-tune-pop" role="listbox" aria-label="Page filters" onKeyDown={(event) => {
+              const items = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="option"]'))
+              const at = items.indexOf(document.activeElement as HTMLButtonElement)
+              const next = event.key === 'ArrowDown' ? at + 1 : event.key === 'ArrowUp' ? at - 1 : event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 : null
+              if (next === null) return
+              event.preventDefault()
+              items[(next + items.length) % items.length]?.focus()
+            }}>
               {options.map(item => (
-                <button key={item.id} type="button" role="option" aria-selected={item.id === kind} onClick={() => { setKind(item.id); setMenuOpen(false) }}>
+                <button key={item.id} type="button" role="option" aria-selected={item.id === kind} autoFocus={item.id === kind} onClick={() => { setKind(item.id); setMenuOpen(false) }}>
                   {item.label}
                 </button>
               ))}

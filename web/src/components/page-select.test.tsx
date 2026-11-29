@@ -49,7 +49,7 @@ test('switches between all, single, and a range list without redundant rows', as
   expect(pagesInput()).toHaveValue('1')
   expect(screen.queryByText('Include')).not.toBeInTheDocument()
   expect(screen.queryByText('Page 1')).not.toBeInTheDocument()
-  screen.getByRole('slider', { name: 'Page number' }).focus()
+  screen.getByRole('spinbutton', { name: 'Page number' }).focus()
   await user.keyboard('{Shift>}{ArrowUp}{/Shift}')
   expect(pagesInput()).toHaveValue('11')
 
@@ -62,7 +62,7 @@ test('switches between all, single, and a range list without redundant rows', as
   await user.type(range, '1-3, 5')
   expect(pagesInput()).toHaveValue('odd 1-3, 5')
   await user.click(screen.getByRole('button', { name: 'Odd pages' }))
-  await user.click(screen.getByRole('option', { name: 'Even pages' }))
+  await user.keyboard('{ArrowDown}{Enter}')
   expect(pagesInput()).toHaveValue('even 1-3, 5')
   await user.click(screen.getByRole('button', { name: 'Even pages' }))
   await user.click(screen.getByRole('option', { name: 'All pages' }))
@@ -106,7 +106,7 @@ test('lets users clear and replace a single page without submitting an empty fie
     <PageSelect /><button type="submit">Add</button>
   </form>)
   await user.click(screen.getByRole('button', { name: 'Single' }))
-  const input = screen.getByRole('textbox', { name: 'Page number value' })
+  const input = screen.getByRole('spinbutton', { name: 'Page number' })
   await user.clear(input)
   expect(input).toHaveValue('')
   await user.click(screen.getByRole('button', { name: 'Add' }))
@@ -118,8 +118,7 @@ test('lets users clear and replace a single page without submitting an empty fie
   expect(submit).toHaveBeenCalledWith('5')
 
   await user.clear(input)
-  const slider = screen.getByRole('slider', { name: 'Page number' })
-  slider.focus()
+  input.focus()
   await user.keyboard('{ArrowUp}')
   expect(input).toHaveValue('6')
   expect(pagesInput()).toHaveValue('6')
