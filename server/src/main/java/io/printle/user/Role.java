@@ -1,4 +1,4 @@
 package io.printle.user;
 
-public enum Role { ADMIN, OPERATOR, MANAGER, USER }
+public enum Role { ADMIN, MANAGER, USER }
 

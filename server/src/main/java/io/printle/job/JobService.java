@@ -432,7 +432,7 @@ public class JobService {
     private int effectiveLimit(AppUser owner, InstanceSettings policy) {
         if (owner.getMonthlyPageQuota() != null) return owner.getMonthlyPageQuota();
         return groups.findAllByMembersId(owner.getId()).stream().map(group -> group.getMonthlyPageQuota())
-            .filter(java.util.Objects::nonNull).min(Integer::compareTo).orElse(policy.getDefaultMonthlyPageQuota());
+            .filter(java.util.Objects::nonNull).max(Integer::compareTo).orElse(policy.getDefaultMonthlyPageQuota());
     }
     private String validatePrinter(PrintJob job, Printer printer) {
         if (!printer.isEnabled() || printer.isMaintenance()) throw new ResponseStatusException(HttpStatus.CONFLICT, "Printer is disabled or under maintenance");

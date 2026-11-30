@@ -102,7 +102,7 @@ public class UserImportService {
                     try {
                         role = Role.valueOf(rawRole.trim().toUpperCase());
                     } catch (IllegalArgumentException e) {
-                        errors.add("Invalid role: " + rawRole + " (must be USER, OPERATOR, MANAGER, or ADMIN)");
+                        errors.add("Invalid role: " + rawRole + " (must be USER, MANAGER, or ADMIN)");
                     }
                 }
 

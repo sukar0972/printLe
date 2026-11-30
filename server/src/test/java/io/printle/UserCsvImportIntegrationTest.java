@@ -69,7 +69,7 @@ class UserCsvImportIntegrationTest {
         String csv = """
             email,displayName,role,status,monthlyPageQuota,quotaExempt,password
             commit1@import.test,Commit User One,USER,ACTIVE,75,false,
-            commit2@import.test,Commit User Two,OPERATOR,ACTIVE,200,true,SecurePass1234!
+            commit2@import.test,Commit User Two,MANAGER,ACTIVE,200,true,SecurePass1234!
             """;
 
         MockMultipartFile file = new MockMultipartFile("file", "users.csv", "text/csv", csv.getBytes(StandardCharsets.UTF_8));
@@ -98,7 +98,7 @@ class UserCsvImportIntegrationTest {
 
         var user2 = users.findByEmailIgnoreCase("commit2@import.test").orElseThrow();
         assertEquals("Commit User Two", user2.getDisplayName());
-        assertEquals(Role.OPERATOR, user2.getRole());
+        assertEquals(Role.MANAGER, user2.getRole());
         assertEquals(200, user2.getMonthlyPageQuota());
         assertTrue(user2.isQuotaExempt());
         assertFalse(user2.isPasswordChangeRequired());
