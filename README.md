@@ -140,9 +140,10 @@ the page can upload a PDF and print it straight away, without an account.
 
 - Documents go to the default printer chosen in Settings → Printing and sign-up.
   Without one, they wait until an admin picks one.
-- Everyone printing this way shares a built-in **Guest** account with no page limit.
+- Everyone printing this way shares a built-in **Guest** account with no page or upload limit.
   Each browser only sees its own documents. Guest shows up in Users & Reports, and
-  suspending it turns guest printing off without a restart.
+  suspending it turns guest printing off without a restart. Guest can't be given a
+  password or another role.
 - Guests can only upload, print and manage their own documents. Admins still sign in
   (the **Sign in** button) to add printers and change settings, and people who sign
   in keep the normal workflow.
@@ -185,6 +186,12 @@ replace that header with the real client address rather than pass on what the
 browser sent; `tailscale serve` and Caddy do this by default. Leave it off when
 nothing sits in front of printLe. `tailscale funnel` makes printLe public on the
 internet; treat that like any production deployment.
+
+## Memory
+
+The server image caps Java at a 256 MB heap (about 280 MB idle and 420 MB busy for the
+whole server process). That handled four people uploading 22 MB PDFs at once; 128 MB did
+not. For a bigger install, raise it with `JAVA_OPTS`, for example `-Xmx512m`.
 
 ## Security notes
 

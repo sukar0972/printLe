@@ -19,7 +19,7 @@ public class GuestAccessFilter extends OncePerRequestFilter {
 
     @Override protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain) throws ServletException, IOException {
         var context = SecurityContextHolder.getContext();
-        if (guests.enabled() && context.getAuthentication() == null && guestPath(request)) {
+        if (guests.enabled() && (context.getAuthentication() == null || context.getAuthentication() instanceof org.springframework.security.authentication.AnonymousAuthenticationToken) && guestPath(request)) {
             guests.account().ifPresent(guest -> {
                 var auth = UsernamePasswordAuthenticationToken.authenticated(guest.getEmail(), null, List.of(new SimpleGrantedAuthority("ROLE_USER")));
                 var fresh = SecurityContextHolder.createEmptyContext(); fresh.setAuthentication(auth);

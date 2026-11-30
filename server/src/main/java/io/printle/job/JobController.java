@@ -34,7 +34,8 @@ public class JobController {
                           @RequestParam(defaultValue = "MONOCHROME") ColorMode colorMode,
                           @RequestParam(defaultValue = "ONE_SIDED") DuplexMode duplexMode,
                           @RequestParam(defaultValue = "") String pages) {
-        var limit = rateLimitService.tryUpload(auth.getName());
+        // Simple mode has no upload limit, like the original printLe.
+        var limit = GuestAccess.isGuest(auth.getName()) ? RateLimitService.RateLimitResult.ok() : rateLimitService.tryUpload(auth.getName());
         if (!limit.allowed()) {
             throw new RateLimitExceededException("Too many upload requests. Please try again later.", limit.retryAfterSeconds());
         }

@@ -53,7 +53,8 @@ public class SecurityConfig {
         handler.setCsrfRequestAttributeName(null);
         return http
             .addFilterBefore(new LoginRateLimitFilter(rateLimitService, objectMapper, addresses), org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter.class)
-            .addFilterBefore(new io.printle.guest.GuestAccessFilter(guests), org.springframework.security.web.authentication.AnonymousAuthenticationFilter.class)
+            // After session management, so the Guest sign-in lasts for one request and is never saved to the session.
+            .addFilterAfter(new io.printle.guest.GuestAccessFilter(guests), org.springframework.security.web.session.SessionManagementFilter.class)
             .csrf(config -> config.csrfTokenRepository(csrf).csrfTokenRequestHandler(handler)
                 .ignoringRequestMatchers("/api/fake-printer/ipp/*"))
             .headers(headers -> headers

@@ -186,6 +186,8 @@ function PreviewBanner() {
 }
 
 type QueueModel = {
+  /** Simple mode: documents print straight away, and quota totals belong to the shared Guest account. */
+  guest?: boolean
   preview: boolean
   organized: boolean
   variant: PreviewVariant
@@ -218,11 +220,11 @@ function GuestPrinting({ theme, onSignIn }: { theme: ReturnType<typeof useTheme>
         <Button variant="outline" size="sm" onClick={onSignIn}>Sign in</Button>
       </span>
     </header>
-    <Queue preview={false} organized />
+    <Queue preview={false} guest />
   </div>
 }
 
-function Queue({ preview, organized = false, variant = 'shadcn' }: { preview: boolean; organized?: boolean; variant?: PreviewVariant }) {
+function Queue({ preview, organized = false, variant = 'shadcn', guest = false }: { preview: boolean; organized?: boolean; variant?: PreviewVariant; guest?: boolean }) {
   const [jobs, setJobs] = useState<Job[]>(preview ? previewJobs : [])
   const [quota, setQuota] = useState<Quota | undefined>(preview ? previewQuota : undefined)
   const [printers, setPrinters] = useState<Printer[]>(preview ? previewPrinters : [])
@@ -289,7 +291,7 @@ function Queue({ preview, organized = false, variant = 'shadcn' }: { preview: bo
   const limit = quota?.limit ?? 100
   const remaining = quota?.exempt ? null : quota?.remaining ?? Math.max(0, limit - used - pendingPages)
   const usedPct = quota?.exempt || limit <= 0 ? 0 : Math.min(100, Math.round(((used + pendingPages) / limit) * 100))
-  const model: QueueModel = { preview, organized, variant, jobs, quota, held, remaining, pendingPages, used, limit, usedPct, busy, ready, error: error || loadError, printers, upload, cancel, release, retry, flip }
+  const model: QueueModel = { guest, preview, organized, variant, jobs, quota, held, remaining, pendingPages, used, limit, usedPct, busy, ready, error: error || loadError, printers, upload, cancel, release, retry, flip }
   const selectedJob = jobs.find(job => job.id === selectedJobId)
   return <>
     <LayoutLedger model={model} onInspect={job => setSelectedJobId(job.id)} />
@@ -318,7 +320,7 @@ function DropBox({ model }: { model: QueueModel }) {
       <label className="zone-target">
         <span className="upload-icon" aria-hidden="true">↑</span>
         <strong>Drop PDF here</strong>
-        <span className="drop-hint">Click or drag · up to 25 MB · held until you release it</span>
+        <span className="drop-hint">Click or drag · up to 25 MB · {model.guest ? 'prints straight away' : 'held until you release it'}</span>
         <input name="file" type="file" accept="application/pdf,.pdf" required={!model.preview} />
       </label>
       <PageSelect options={<>
@@ -326,7 +328,7 @@ function DropBox({ model }: { model: QueueModel }) {
         <div className="zone-field"><Field>Color<Select name="colorMode" defaultValue="MONOCHROME" options={[{ value: "MONOCHROME", label: "Grayscale" }, { value: "COLOR", label: "Color" }]} /></Field></div>
         <div className="zone-field"><Field>Sides<Select name="duplexMode" defaultValue="ONE_SIDED" options={[{ value: "ONE_SIDED", label: "One-sided" }, { value: "TWO_SIDED_LONG_EDGE", label: "Two-sided · long edge" }, { value: "TWO_SIDED_SHORT_EDGE", label: "Two-sided · short edge" }, { value: "MANUAL", label: "Manual flip" }]} /></Field></div>
       </>} />
-      <div className="zone-submit"><Button type="submit" variant="default" disabled={model.busy}>{model.busy ? 'Uploading…' : 'Add to queue'}</Button></div>
+      <div className="zone-submit"><Button type="submit" variant="default" disabled={model.busy}>{model.busy ? 'Uploading…' : model.guest ? 'Print' : 'Add to queue'}</Button></div>
     </div>
     {model.error && <p className="error" role="alert">{model.error}</p>}
   </Form></div>
@@ -386,12 +388,12 @@ function LayoutLedger({ model, onInspect }: { model: QueueModel; onInspect: (job
       <Metrics model={model} />
     </div>}
     <DropBox model={model} />
-    <DataTableFrame title="Queue" description="Held jobs, printer state, and release actions." actions={<div className="queue-search"><Field><span className="sr-only">Search print jobs</span><Input type="search" value={query} onChange={event => { setQuery(event.target.value); table.setPageIndex(0) }} placeholder="Search jobs…" /></Field></div>} filters={<div className="filter-pills">
+    <DataTableFrame title={model.guest ? 'Your documents' : 'Queue'} description={model.guest ? 'Documents printed from this browser.' : 'Held jobs, printer state, and release actions.'} actions={<div className="queue-search"><Field><span className="sr-only">Search print jobs</span><Input type="search" value={query} onChange={event => { setQuery(event.target.value); table.setPageIndex(0) }} placeholder="Search jobs…" /></Field></div>} filters={<div className="filter-pills">
           {[['all', 'All'], ...states.map(state => [state, statusLabel(state)])].map(([id, label]) => (
             <button key={id} type="button" aria-pressed={statusFilter === id} className={statusFilter === id ? 'active' : ''} onClick={() => { setStatusFilter(id); table.setPageIndex(0) }}>{label}<small>{id === 'all' ? model.jobs.length : model.jobs.filter(job => job.status === id).length}</small></button>
           ))}
         </div>} footer={<TablePagination table={table} noun="jobs" />}>
-      {!model.ready ? <TableRowsSkeleton /> : model.jobs.length === 0 ? <Empty /> : <DataTable table={table} variant="queue" empty={<Empty />} />}
+      {!model.ready ? <TableRowsSkeleton /> : model.jobs.length === 0 ? <Empty guest={model.guest} /> : <DataTable table={table} variant="queue" empty={<Empty guest={model.guest} />} />}
     </DataTableFrame>
   </main>
 }
@@ -486,8 +488,8 @@ function ReleaseDialog({ job, printers, onChoose, onClose }: { job: Job; printer
   </AppDialog>
 }
 
-function Empty() {
-  return <div className="empty"><Mark/><h3>Your queue is empty</h3><p>PDFs you upload will wait here until you release or cancel them.</p></div>
+function Empty({ guest = false }: { guest?: boolean }) {
+  return <div className="empty"><Mark/><h3>{guest ? 'Nothing printed yet' : 'Your queue is empty'}</h3><p>{guest ? 'Choose a PDF above and it will go straight to the printer.' : 'PDFs you upload will wait here until you release or cancel them.'}</p></div>
 }
 
 const previewUsers: ManagedUser[] = [

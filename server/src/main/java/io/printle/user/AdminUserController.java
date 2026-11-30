@@ -58,6 +58,9 @@ public class AdminUserController {
     @PutMapping("/{id}") @Transactional
     public UserView update(@PathVariable UUID id, @Valid @RequestBody UpdateUser request, Authentication auth) {
         var user = users.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        if (io.printle.guest.GuestAccess.isGuest(user.getEmail()) && (request.role() != Role.USER
+            || request.email() != null && !request.email().isBlank() && !io.printle.guest.GuestAccess.isGuest(request.email().trim())))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "The Guest account can only be renamed, suspended or reactivated");
         boolean removingLastAdmin = user.getRole() == Role.ADMIN && user.getStatus() == UserStatus.ACTIVE
             && (request.role() != Role.ADMIN || request.status() != UserStatus.ACTIVE)
             && users.countByRoleAndStatus(Role.ADMIN, UserStatus.ACTIVE) <= 1;
@@ -82,6 +85,8 @@ public class AdminUserController {
     @PostMapping("/{id}/password-reset") @ResponseStatus(HttpStatus.NO_CONTENT) @Transactional
     public void resetPassword(@PathVariable UUID id, @Valid @RequestBody PasswordReset request, Authentication auth) {
         var user = users.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        // A known password would let anyone sign in as Guest outside simple mode's limits.
+        if (io.printle.guest.GuestAccess.isGuest(user.getEmail())) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "The Guest account has no password");
         user.resetPassword(passwords.encode(request.temporaryPassword()));
         revokeSessionsAfterCommit(user.getEmail());
         audit.record(actor(auth), "PASSWORD_RESET", "USER", id.toString(), "Temporary password issued; change required");

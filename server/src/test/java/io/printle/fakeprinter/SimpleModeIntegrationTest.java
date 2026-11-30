@@ -67,6 +67,34 @@ class SimpleModeIntegrationTest {
         mvc.perform(get("/api/jobs").session(alice)).andExpect(jsonPath("$[?(@.id == '" + jobId + "')]").isNotEmpty());
         mvc.perform(get("/api/jobs").session(bob)).andExpect(jsonPath("$[?(@.id == '" + jobId + "')]").isEmpty());
         mvc.perform(delete("/api/jobs/{id}", jobId).session(bob).with(csrf())).andExpect(status().isNotFound());
+
+        // Printing must not leave the browser signed in as Guest for anything else.
+        mvc.perform(get("/api/admin/groups").session(alice)).andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/auth/password").session(alice).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"currentPassword\":\"x\",\"newPassword\":\"a-long-password-1\"}")).andExpect(status().isUnauthorized());
+    }
+
+    @Test void guestUploadsHaveNoRateLimit() throws Exception {
+        for (int i = 0; i < 15; i++)
+            mvc.perform(multipart("/api/jobs").file(new MockMultipartFile("file", "doc.pdf", "application/pdf", pdf())).with(csrf()))
+                .andExpect(status().isCreated());
+    }
+
+    @Test void theGuestAccountCannotBePromotedOrGivenAPassword() throws Exception {
+        mvc.perform(get("/api/auth/me")).andExpect(status().isOk());
+        String users = mvc.perform(get("/api/admin/users").with(ADMIN)).andReturn().getResponse().getContentAsString();
+        String guestId = ((java.util.List<String>) JsonPath.read(users, "$[?(@.email == 'guest@printle.local')].id")).get(0);
+        mvc.perform(put("/api/admin/users/{id}", guestId).with(ADMIN).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"displayName\":\"Guest\",\"role\":\"ADMIN\",\"status\":\"ACTIVE\",\"quotaExempt\":true}")).andExpect(status().isBadRequest());
+        mvc.perform(post("/api/admin/users/{id}/password-reset", guestId).with(ADMIN).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"temporaryPassword\":\"a-long-password-1\"}")).andExpect(status().isBadRequest());
+        // Suspending Guest turns guest printing off.
+        mvc.perform(put("/api/admin/users/{id}", guestId).with(ADMIN).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"displayName\":\"Guest\",\"role\":\"USER\",\"status\":\"SUSPENDED\",\"quotaExempt\":true}")).andExpect(status().isOk());
+        mvc.perform(get("/api/auth/me")).andExpect(status().isUnauthorized());
+        mvc.perform(put("/api/admin/users/{id}", guestId).with(ADMIN).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"displayName\":\"Guest\",\"role\":\"USER\",\"status\":\"ACTIVE\",\"quotaExempt\":true}")).andExpect(status().isOk());
+        mvc.perform(get("/api/auth/me")).andExpect(jsonPath("$.guest").value(true));
     }
 
     @Test void guestsCannotDoAnythingElse() throws Exception {
