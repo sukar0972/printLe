@@ -97,6 +97,41 @@ class SimpleModeIntegrationTest {
         mvc.perform(get("/api/auth/me")).andExpect(jsonPath("$.guest").value(true));
     }
 
+    /** Endpoints anyone may call, signed in or not. */
+    static final java.util.Set<String> PUBLIC = java.util.Set.of(
+        "GET /api/auth/csrf", "GET /api/auth/setup", "POST /api/auth/setup", "POST /api/auth/signup", "POST /api/fake-printer/ipp/{token}");
+
+    @Autowired @org.springframework.beans.factory.annotation.Qualifier("requestMappingHandlerMapping")
+    org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping mappings;
+
+    /** Every endpoint either rejects guests or is on the guest list, so new endpoints start closed. */
+    @Test void everyEndpointIsClosedToGuestsUnlessListed() throws Exception {
+        var checked = new java.util.ArrayList<String>();
+        for (var info : mappings.getHandlerMethods().keySet()) {
+            var methods = info.getMethodsCondition().getMethods();
+            for (String pattern : info.getPathPatternsCondition().getPatternValues()) {
+                if (!pattern.startsWith("/api/")) continue;
+                for (var method : methods.isEmpty() ? java.util.Set.of(org.springframework.web.bind.annotation.RequestMethod.GET) : methods) {
+                    String call = method.name() + " " + pattern;
+                    if (PUBLIC.contains(call)) continue;
+                    String path = pattern.replaceAll("\\{[^}]+}", "00000000-0000-0000-0000-000000000000");
+                    int code;
+                    try {
+                        code = mvc.perform(request(org.springframework.http.HttpMethod.valueOf(method.name()), path).with(csrf())
+                            .contentType(MediaType.APPLICATION_JSON).content("{}")).andReturn().getResponse().getStatus();
+                    } catch (jakarta.servlet.ServletException reachedTheEndpoint) {
+                        code = 500; // Got past security and failed on the empty body, so it was not rejected.
+                    }
+                    boolean listed = io.printle.guest.GuestAccessFilter.allows(method.name(), path);
+                    if (listed) assertNotEquals(401, code, call + " is on the guest list but rejected guests");
+                    else assertEquals(401, code, call + " is open to guests but not on the guest list");
+                    checked.add(call);
+                }
+            }
+        }
+        assertTrue(checked.size() >= 30, "only checked " + checked);
+    }
+
     @Test void guestsCannotDoAnythingElse() throws Exception {
         mvc.perform(get("/api/admin/users")).andExpect(status().isUnauthorized());
         mvc.perform(get("/api/admin/system/settings")).andExpect(status().isUnauthorized());

@@ -29,10 +29,29 @@ public class GuestAccessFilter extends OncePerRequestFilter {
         chain.doFilter(request, response);
     }
 
+    private static final String ID = "[0-9a-fA-F-]{36}";
+    /**
+     * Every request a guest may make. Anything not listed here is closed to guests, so new endpoints
+     * stay closed until someone adds them on purpose, along with JobController's per-browser check.
+     */
+    private static final List<String> ALLOWED = List.of(
+        "GET /api/auth/me",
+        "GET /api/printers",
+        "GET /api/jobs",
+        "GET /api/jobs/quota",
+        "POST /api/jobs",
+        "DELETE /api/jobs/" + ID,
+        "POST /api/jobs/" + ID + "/release",
+        "POST /api/jobs/" + ID + "/retry",
+        "POST /api/jobs/" + ID + "/flip");
+    private static final List<java.util.regex.Pattern> PATTERNS = ALLOWED.stream().map(java.util.regex.Pattern::compile).toList();
+
     private static boolean guestPath(HttpServletRequest request) {
-        String path = request.getRequestURI().substring(request.getContextPath().length());
-        String method = request.getMethod();
-        if (path.equals("/api/auth/me") || path.equals("/api/printers")) return method.equals("GET");
-        return path.equals("/api/jobs") || path.startsWith("/api/jobs/");
+        return allows(request.getMethod(), request.getRequestURI().substring(request.getContextPath().length()));
+    }
+
+    public static boolean allows(String method, String path) {
+        String call = method + " " + path;
+        return PATTERNS.stream().anyMatch(pattern -> pattern.matcher(call).matches());
     }
 }
