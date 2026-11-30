@@ -68,30 +68,51 @@ public class JobService {
         var policy = settings.current();
         if (copies < 1 || copies > policy.getMaxCopies()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Copies must be between 1 and " + policy.getMaxCopies());
         if (color == ColorMode.COLOR && !policy.isColorPrintingAllowed()) throw new ResponseStatusException(HttpStatus.CONFLICT, "Color printing is disabled by the administrator");
-        byte[] bytes;
-        try { bytes = file.getBytes(); } catch (IOException e) { throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Could not read upload", e); }
-        if (bytes.length < 5 || bytes[0] != '%' || bytes[1] != 'P' || bytes[2] != 'D' || bytes[3] != 'F' || bytes[4] != '-')
-            throw new ResponseStatusException(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "Only PDF files are supported");
-        try { bytes = PdfSelection.select(bytes, pageRange); }
-        catch (IOException e) { throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "The PDF is invalid or encrypted", e); }
-        int pages;
-        try (var document = Loader.loadPDF(bytes)) { pages = document.getNumberOfPages(); }
-        catch (IOException e) { throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "The PDF is invalid or encrypted", e); }
-        if (pages < 1) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "The PDF has no pages");
-        if (pages > policy.getMaxPagesPerJob()) throw new ResponseStatusException(HttpStatus.CONFLICT, "This document exceeds the per-job page limit");
-        var owner = users.findByEmailForUpdate(email).orElseThrow();
-        int requestedPages = pages * copies;
-        int limit = effectiveLimit(owner, policy);
-        if (policy.isQuotaEnabled()) quotas.requireCapacity(owner, requestedPages, limit, monthStart(policy));
-        var originalName = safeName(file.getOriginalFilename());
+        // Stream the upload to disk and let PDFBox read it from there, so large uploads never sit in memory.
         var storageKey = UUID.randomUUID() + ".pdf";
-        try { Files.write(storage.resolve(storageKey), bytes, StandardOpenOption.CREATE_NEW); }
-        catch (IOException e) { throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Could not store upload", e); }
-        var job = jobs.save(new PrintJob(owner, originalName, storageKey, bytes.length, pages, copies, color, duplex, Instant.now().plus(Duration.ofHours(policy.getHeldJobTtlHours()))));
-        job.selectPages(pageRange);
-        quotas.reserve(job);
-        audit.record(owner, "JOB_UPLOADED", "PRINT_JOB", job.getId().toString(), originalName);
-        return job;
+        Path stored = storage.resolve(storageKey);
+        Path upload = null;
+        int pages;
+        long size;
+        try {
+            upload = Files.createTempFile(storage, "upload-", ".pdf");
+            file.transferTo(upload);
+            if (!PdfSelection.looksLikePdf(upload))
+                throw new ResponseStatusException(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "Only PDF files are supported");
+            try { pages = PdfSelection.select(upload, pageRange, stored); }
+            catch (IOException e) { throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "The PDF is invalid or encrypted", e); }
+            if (pages < 1) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "The PDF has no pages");
+            if (pages > policy.getMaxPagesPerJob()) throw new ResponseStatusException(HttpStatus.CONFLICT, "This document exceeds the per-job page limit");
+            var owner = users.findByEmailForUpdate(email).orElseThrow();
+            int limit = effectiveLimit(owner, policy);
+            if (policy.isQuotaEnabled()) quotas.requireCapacity(owner, pages * copies, limit, monthStart(policy));
+            size = Files.size(stored);
+            var originalName = safeName(file.getOriginalFilename());
+            var job = jobs.save(new PrintJob(owner, originalName, storageKey, size, pages, copies, color, duplex, Instant.now().plus(Duration.ofHours(policy.getHeldJobTtlHours()))));
+            job.selectPages(pageRange);
+            quotas.reserve(job);
+            audit.record(owner, "JOB_UPLOADED", "PRINT_JOB", job.getId().toString(), originalName);
+            deleteOnRollback(stored);
+            return job;
+        } catch (IOException e) {
+            deleteQuietly(stored);
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Could not store upload", e);
+        } catch (RuntimeException e) {
+            deleteQuietly(stored);
+            throw e;
+        } finally {
+            if (upload != null) deleteQuietly(upload);
+        }
+    }
+
+    private static void deleteQuietly(Path path) { try { Files.deleteIfExists(path); } catch (IOException ignored) {} }
+
+    /** The stored file only belongs to a job once the upload's transaction commits. */
+    private static void deleteOnRollback(Path path) {
+        if (!org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) return;
+        org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(new org.springframework.transaction.support.TransactionSynchronization() {
+            @Override public void afterCompletion(int status) { if (status != STATUS_COMMITTED) deleteQuietly(path); }
+        });
     }
 
     @Transactional(readOnly = true)

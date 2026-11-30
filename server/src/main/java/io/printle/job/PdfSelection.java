@@ -21,6 +21,29 @@ public final class PdfSelection {
             return save(selected);
         }
     }
+    /** Checks the `%PDF-` header without reading the whole file. */
+    public static boolean looksLikePdf(java.nio.file.Path file) throws IOException {
+        try (var in = java.nio.file.Files.newInputStream(file)) {
+            return java.util.Arrays.equals(in.readNBytes(5), "%PDF-".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+        }
+    }
+
+    /** Writes the selected pages of {@code source} to {@code target} (a copy when no range is given) and returns the page count. */
+    public static int select(java.nio.file.Path source, String range, java.nio.file.Path target) throws IOException {
+        if (range != null && range.length() > 1000) throw invalid("Page selection is too long");
+        try (var document = Loader.loadPDF(source.toFile())) {
+            if (range == null || range.isBlank()) {
+                java.nio.file.Files.copy(source, target);
+                return document.getNumberOfPages();
+            }
+            try (var selected = new PDDocument()) {
+                for (int index : indices(range, document.getNumberOfPages())) copyPage(selected, document.getPage(index));
+                selected.save(target.toFile());
+                return selected.getNumberOfPages();
+            }
+        }
+    }
+
     static List<Integer> indices(String range, int count) {
         String trimmed = range.trim();
         Side side = side(trimmed);

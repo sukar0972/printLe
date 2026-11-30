@@ -23,4 +23,11 @@ public interface PrintJobRepository extends JpaRepository<PrintJob, UUID> {
     @org.springframework.data.jpa.repository.Query("select j.id from PrintJob j where j.status in :statuses and j.completedAt < :cutoff")
     List<UUID> findIdsByStatusInAndCompletedAtLessThan(@org.springframework.data.repository.query.Param("statuses") Collection<JobStatus> statuses, @org.springframework.data.repository.query.Param("cutoff") Instant cutoff);
     List<PrintJob> findAllByStatusOrderByCompletedAtDesc(JobStatus status);
+    /** Completed jobs for reports in one query, without loading each job's owner and printer separately. */
+    @org.springframework.data.jpa.repository.Query("""
+        select new io.printle.job.ReportController$JobCostView(j.id, j.completedAt, o.email, p.name, j.pages * j.copies,
+            j.colorMode, coalesce(j.estimatedCost, 0bd), j.costRateVersion)
+        from PrintJob j join j.owner o left join j.printer p
+        where j.status = io.printle.job.JobStatus.COMPLETED order by j.completedAt desc""")
+    List<ReportController.JobCostView> completedCosts();
 }

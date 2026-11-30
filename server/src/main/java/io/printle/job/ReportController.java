@@ -20,7 +20,7 @@ public class ReportController {
     private final PrintJobRepository jobs;
     public ReportController(PrintJobRepository jobs) { this.jobs = jobs; }
     @GetMapping @Transactional(readOnly = true) public ReportView report() {
-        var rows = jobs.findAllByStatusOrderByCompletedAtDesc(JobStatus.COMPLETED).stream().map(JobCostView::from).toList();
+        var rows = jobs.completedCosts();
         int pages = rows.stream().mapToInt(JobCostView::printedPages).sum();
         var cost = rows.stream().map(JobCostView::estimatedCost).reduce(BigDecimal.ZERO, BigDecimal::add);
         return new ReportView(rows.size(), pages, cost, rows);
@@ -51,9 +51,6 @@ public class ReportController {
     }
     public record JobCostView(UUID id, Instant completedAt, String user, String printer, int printedPages,
                               ColorMode colorMode, BigDecimal estimatedCost, Integer rateVersion) {
-        static JobCostView from(PrintJob j) { return new JobCostView(j.getId(), j.getCompletedAt(), j.getOwner().getEmail(),
-            j.getPrinter() == null ? null : j.getPrinter().getName(), j.getPages() * j.getCopies(), j.getColorMode(),
-            j.getEstimatedCost() == null ? BigDecimal.ZERO : j.getEstimatedCost(), j.getCostRateVersion()); }
     }
     public record ReportView(int completedJobs, int printedPages, BigDecimal estimatedCost, List<JobCostView> jobs) {}
 }
