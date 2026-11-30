@@ -1,9 +1,9 @@
 import { useQueueRefresh } from './hooks/use-queue-refresh'
 import * as ToastPrimitive from '@radix-ui/react-toast'
-import { FormEvent, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { FormEvent, useCallback, type KeyboardEvent, useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { ColumnDef, PaginationState, RowSelectionState, SortingState } from '@tanstack/react-table'
 import { useTable } from '@tanstack/react-table'
-import { Activity, BookOpen, CheckCircle2, Copy, Download, FileText, Key, Layers, LogOut, Monitor, Moon, MoreHorizontal, Palette, Printer as PrinterIcon, Settings2, Shield, Sun, UserRound, X } from 'lucide-react'
+import { Activity, BookOpen, Check, Copy, Download, FileText, Layers, LogOut, Monitor, Moon, MoreHorizontal, Palette, Printer as PrinterIcon, Settings2, Shield, Sun, X } from 'lucide-react'
 import { AclRule, api, CurrentUser, Diagnostics, Group, InstanceSettings, Job, ManagedUser, onSessionExpired, Printer, Quota, Report, ReportJob } from './api'
 import { AppShell } from './components/app-shell'
 import { FakePrinter } from './components/fake-printer'
@@ -24,6 +24,7 @@ import { Button } from '@/components/ui/button'
 import { Login } from './components/login'
 import { PrintleLogo, PrintleMark } from './components/logo'
 import { PageSelect } from './components/page-select'
+import { AddGroupFlow, AddUserFlow, type NewGroup, type NewUser } from './components/admin-flows'
 import { JobStatusBadge } from './components/job-status'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Form } from '@/components/ui/form'
@@ -31,16 +32,14 @@ import { Field, CheckboxField } from '@/components/ui/field'
 import { Label } from '@/components/ui/label'
 import { Progress } from '@/components/ui/progress'
 
-import { Select as SelectMenu, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Separator } from '@/components/ui/separator'
 import { MetricStripSkeleton, Skeleton, TableRowsSkeleton } from '@/components/ui/skeleton'
 import { PageActiveContext, usePageActive } from '@/hooks/page-active'
 import { accessiblePage, parsePage, type Page } from '@/lib/navigation'
 
-type SettingsSection = 'general' | 'account' | 'policy' | 'diagnostics'
+type SettingsSection = 'general' | 'policy' | 'diagnostics'
 type Theme = 'light' | 'dark' | 'system'
 type PreviewVariant = 'shadcn'
 
@@ -136,11 +135,11 @@ export default function App() {
       notice={user.passwordChangeRequired ? <div className="security-notice">Your password is temporary. Change it on My profile.</div> : undefined}
     >
           <KeepAlive page="queue" current={page}><Queue preview={preview.on} organized variant={preview.variant} /></KeepAlive>
-          <KeepAlive page="profile" current={page}><Profile user={user} preview={preview.on} onManage={() => { setSettingsSection('account'); setSettingsOpen(true) }} /></KeepAlive>
+          <KeepAlive page="profile" current={page}><Profile user={user} preview={preview.on} /></KeepAlive>
           {(user.role === 'ADMIN' || preview.on) && <KeepAlive page="printers" current={page}><PrinterAdmin preview={preview.on} /></KeepAlive>}
           {(user.role === 'ADMIN' || preview.on) && <KeepAlive page="fake-printer" current={page}><FakePrinter preview={preview.on} onPrinters={() => setPage('printers')} /></KeepAlive>}
           {(user.role === 'ADMIN' || user.role === 'MANAGER' || preview.on) && <KeepAlive page="users-reports" current={page}><UsersReports preview={preview.on} /></KeepAlive>}
-          {settingsOpen && <SettingsMenu user={user} preview={preview.on} theme={theme} section={settingsSection} onSection={setSettingsSection} onClose={() => setSettingsOpen(false)} onProfile={() => { setSettingsOpen(false); setPage('profile') }} onSignOut={() => preview.on ? (location.hash = '') : api.logout().then(() => { setSessionNotice(''); setUser(null) })} />}
+          {settingsOpen && <SettingsMenu user={user} preview={preview.on} theme={theme} section={settingsSection} onSection={setSettingsSection} onClose={() => setSettingsOpen(false)} onSignOut={() => preview.on ? (location.hash = '') : api.logout().then(() => { setSessionNotice(''); setUser(null) })} />}
     </AppShell>
 }
 
@@ -300,13 +299,12 @@ function DropBox({ model }: { model: QueueModel }) {
         <span className="drop-hint">Click or drag · up to 25 MB · held until you release it</span>
         <input name="file" type="file" accept="application/pdf,.pdf" required={!model.preview} />
       </label>
-      <PageSelect />
-      <div className="zone-row">
+      <PageSelect options={<>
         <div className="zone-field"><Field>Copies<Input name="copies" type="number" min="1" max="100" defaultValue="1" /></Field></div>
         <div className="zone-field"><Field>Color<Select name="colorMode" defaultValue="MONOCHROME" options={[{ value: "MONOCHROME", label: "Grayscale" }, { value: "COLOR", label: "Color" }]} /></Field></div>
         <div className="zone-field"><Field>Sides<Select name="duplexMode" defaultValue="ONE_SIDED" options={[{ value: "ONE_SIDED", label: "One-sided" }, { value: "TWO_SIDED_LONG_EDGE", label: "Two-sided · long edge" }, { value: "TWO_SIDED_SHORT_EDGE", label: "Two-sided · short edge" }, { value: "MANUAL", label: "Manual flip" }]} /></Field></div>
-        <Button type="submit" variant="default" disabled={model.busy}>{model.busy ? 'Uploading…' : 'Add to queue'}</Button>
-      </div>
+      </>} />
+      <div className="zone-submit"><Button type="submit" variant="default" disabled={model.busy}>{model.busy ? 'Uploading…' : 'Add to queue'}</Button></div>
     </div>
     {model.error && <p className="error" role="alert">{model.error}</p>}
   </Form></div>
@@ -473,7 +471,7 @@ function Empty() {
 const previewUsers: ManagedUser[] = [
   { id: '1', email: 'alex@printle.local', displayName: 'Alex Rivera', role: 'ADMIN', status: 'ACTIVE', monthlyPageQuota: null, quotaExempt: true, createdAt: '2026-01-12T00:00:00Z' },
   { id: '2', email: 'sam@printle.local', displayName: 'Sam Chen', role: 'USER', status: 'ACTIVE', monthlyPageQuota: 100, quotaExempt: false, createdAt: '2026-03-02T00:00:00Z' },
-  { id: '3', email: 'jordan@printle.local', displayName: 'Jordan Lee', role: 'OPERATOR', status: 'ACTIVE', monthlyPageQuota: null, quotaExempt: false, createdAt: '2026-04-18T00:00:00Z' },
+  { id: '3', email: 'jordan@printle.local', displayName: 'Jordan Lee', role: 'USER', status: 'ACTIVE', monthlyPageQuota: null, quotaExempt: false, createdAt: '2026-04-18T00:00:00Z' },
 ]
 
 const previewGroups: Group[] = [
@@ -481,7 +479,7 @@ const previewGroups: Group[] = [
   { id: 'g2', name: 'Studio', monthlyPageQuota: 250, builtIn: false, members: [{ id: '2', email: 'sam@printle.local', displayName: 'Sam Chen' }] },
 ]
 
-function Profile({ user, preview, onManage }: { user: CurrentUser; preview: boolean; onManage: () => void }) {
+function Profile({ user, preview }: { user: CurrentUser; preview: boolean }) {
   const [quota, setQuota] = useState<Quota | undefined>(preview ? previewQuota : undefined)
   const [ready, setReady] = useState(preview)
   const [error, setError] = useState('')
@@ -577,7 +575,6 @@ function Profile({ user, preview, onManage }: { user: CurrentUser; preview: bool
           </div>
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" onClick={() => setPasswordOpen(true)}>Change password</Button>
-            <Button variant="outline" onClick={onManage}>Manage profile settings</Button>
           </div>
         </div>
       </CardContent>
@@ -591,68 +588,35 @@ function Profile({ user, preview, onManage }: { user: CurrentUser; preview: bool
       />
     )}
 
-    <div className="grid gap-6 md:grid-cols-2">
-      <Card>
-        <CardHeader>
-          <CardTitle asChild><h3 className="text-sm font-semibold flex items-center gap-2"><Key className="size-4 text-primary" /> Role permissions</h3></CardTitle>
-          <CardDescription>Capabilities granted to your account role.</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          <div className="flex items-start gap-3">
-            <CheckCircle2 className="size-4 text-primary mt-0.5 shrink-0" />
-            <div>
-              <p className="font-medium">Direct document release</p>
-              <p className="text-muted-foreground text-xs">Submit and release print jobs directly to any enabled printer.</p>
-            </div>
-          </div>
-          <div className="flex items-start gap-3">
-            <CheckCircle2 className="size-4 text-primary mt-0.5 shrink-0" />
-            <div>
-              <p className="font-medium">{user.role === 'ADMIN' ? 'Full printer & fleet management' : 'Personal queue tracking'}</p>
-              <p className="text-muted-foreground text-xs">{user.role === 'ADMIN' ? 'Configure IPP printers, manage error policies, and inspect fake printer actions.' : 'Monitor status, cancel held jobs, and flip double-sided jobs.'}</p>
-            </div>
-          </div>
-          <div className="flex items-start gap-3">
-            <CheckCircle2 className="size-4 text-primary mt-0.5 shrink-0" />
-            <div>
-              <p className="font-medium">{user.role === 'ADMIN' ? 'User directory & group quotas' : 'Automatic allowance renewal'}</p>
-              <p className="text-muted-foreground text-xs">{user.role === 'ADMIN' ? 'Add users, adjust monthly quotas, assign groups, and inspect accounting reports.' : 'Your monthly allowance resets automatically on the first of each month.'}</p>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle asChild><h3 className="text-sm font-semibold flex items-center gap-2"><Shield className="size-4 text-primary" /> Print pass security</h3></CardTitle>
-          <CardDescription>Credential security and audit protections.</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          <div className="flex items-start gap-3">
-            <CheckCircle2 className="size-4 text-primary mt-0.5 shrink-0" />
-            <div>
-              <p className="font-medium">Virtual identifier</p>
-              <p className="text-muted-foreground text-xs">Pass PL {identifier} is bound to your account for hardware badge verification.</p>
-            </div>
-          </div>
-          <div className="flex items-start gap-3">
-            <CheckCircle2 className="size-4 text-primary mt-0.5 shrink-0" />
-            <div>
-              <p className="font-medium">Encrypted transport</p>
-              <p className="text-muted-foreground text-xs">Jobs sent via IPP use TLS and secure session headers.</p>
-            </div>
-          </div>
-          <div className="flex items-start gap-3">
-            <CheckCircle2 className="size-4 text-primary mt-0.5 shrink-0" />
-            <div>
-              <p className="font-medium">Audit record logging</p>
-              <p className="text-muted-foreground text-xs">Page counts and timestamps are preserved in accounting reports for quota fidelity.</p>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-    </div>
+    <section className="grid gap-5" aria-label="Role permissions">
+      <div>
+        <ChecklistGroup
+          title="Role permissions"
+          items={user.role === 'ADMIN'
+            ? ['Direct document release', 'Printer & fleet management', 'User directory & group quotas']
+            : ['Direct document release', 'Personal queue tracking', 'Automatic allowance renewal']}
+        />
+      </div>
+    </section>
   </main>
+}
+
+function ChecklistGroup({ title, items }: { title: string; items: string[] }) {
+  return (
+    <div>
+      <h3 className="mb-2 text-sm font-semibold">{title}</h3>
+      <ul className="grid gap-1.5">
+        {items.map((item) => (
+          <li key={item} className="flex items-center gap-2.5 text-sm">
+            <span className="grid size-4 shrink-0 place-items-center rounded-sm bg-primary text-primary-foreground" aria-hidden="true">
+              <Check className="size-3" strokeWidth={3} />
+            </span>
+            {item}
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
 }
 
 function ChangePasswordDialog({
@@ -974,7 +938,7 @@ function userGroups(groups: Group[], userId: string) {
   return groups.filter(group => group.members.some(member => member.id === userId))
 }
 
-function UsersSection({ preview }: { preview: boolean }) {
+function UsersSection({ preview, tab }: { preview: boolean; tab: UsersReportsTab }) {
   const [users, setUsers] = useState<ManagedUser[]>(preview ? previewUsers : [])
   const [groups, setGroups] = useState<Group[]>(preview ? previewGroups : [])
   const [query, setQuery] = useState('')
@@ -988,18 +952,27 @@ function UsersSection({ preview }: { preview: boolean }) {
     try { const [u, g] = await Promise.all([api.users(), api.groups()]); setUsers(u); setGroups(g); setError('') } catch (e) { setError(message(e)) } finally { setReady(true) }
   }, [preview])
   useEffect(() => { void load() }, [load])
-  async function create(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); if (preview) { setOpen(false); return }
-    const data = Object.fromEntries(new FormData(event.currentTarget))
-    try { await api.createUser(data); setOpen(false); await load() } catch (e) { setError(message(e)) }
+  async function createUser(body: NewUser, groupIds: string[]) {
+    if (preview) {
+      const id = `u${Date.now()}`
+      setUsers(current => [...current, { id, email: body.email, displayName: body.displayName, role: body.role, status: 'ACTIVE', monthlyPageQuota: null, quotaExempt: false, createdAt: new Date().toISOString() } as ManagedUser])
+      setGroups(current => current.map(group => groupIds.includes(group.id) ? { ...group, members: [...group.members, { id, email: body.email, displayName: body.displayName }] } : group))
+      setOpen(false); return
+    }
+    const created = await api.createUser(body)
+    try { await Promise.all(groupIds.map(groupId => api.addGroupMember(groupId, created.id))) }
+    catch (e) { setError(`${body.displayName} was created, but adding them to a group failed: ${message(e)}`) }
+    setOpen(false); await load()
   }
-  async function createGroup(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); const data = new FormData(event.currentTarget); const body = { name: data.get('name'), monthlyPageQuota: optionalNumber(data.get('monthlyPageQuota')) }
-    try {
-      if (preview) setGroups(current => [...current, { id: `g${current.length + 1}`, name: String(body.name), monthlyPageQuota: body.monthlyPageQuota, builtIn: false, members: [] }])
-      else { await api.createGroup(body); await load() }
-      setGroupOpen(false)
-    } catch (e) { setError(message(e)) }
+  async function createGroup(body: NewGroup, memberIds: string[]) {
+    if (preview) {
+      setGroups(current => [...current, { id: `g${current.length + 1}`, name: body.name, monthlyPageQuota: body.monthlyPageQuota, builtIn: false, members: users.filter(user => memberIds.includes(user.id)).map(user => ({ id: user.id, email: user.email, displayName: user.displayName })) }])
+      setGroupOpen(false); return
+    }
+    const created = await api.createGroup(body)
+    try { await Promise.all(memberIds.map(userId => api.addGroupMember(created.id, userId))) }
+    catch (e) { setError(`${body.name} was created, but adding members failed: ${message(e)}`) }
+    setGroupOpen(false); await load()
   }
   async function setMembership(group: Group, userId: string, member: boolean) {
     const user = users.find(item => item.id === userId)
@@ -1119,16 +1092,7 @@ function UsersSection({ preview }: { preview: boolean }) {
       accessorKey: 'role',
       header: 'Role',
       cell: ({ row }) => (
-        <div className="grid gap-0.5">
-          <div className="flex items-center gap-1.5">
-            <Badge variant={row.original.role === 'ADMIN' ? 'default' : 'secondary'}>
-              {statusLabel(row.original.role)}
-            </Badge>
-          </div>
-          <span className="text-xs text-muted-foreground">
-            {row.original.role === 'ADMIN' ? 'Full administration' : row.original.role === 'OPERATOR' ? 'Print operations' : row.original.role === 'MANAGER' ? 'Reports and users' : 'Standard access'}
-          </span>
-        </div>
+        row.original.role === 'ADMIN' ? <Badge>Admin</Badge> : <span className="text-sm">{statusLabel(row.original.role)}</span>
       ),
     },
     {
@@ -1136,25 +1100,23 @@ function UsersSection({ preview }: { preview: boolean }) {
       accessorFn: user => userGroups(groups, user.id).map(group => group.name).join(', '),
       header: 'Groups',
       cell: ({ row }) => {
-        const gList = userGroups(groups, row.original.id)
-        return <div className="flex flex-wrap gap-1">
-          {gList.map(group => (
-            <Badge key={group.id} variant="outline">
-              {group.name}
-            </Badge>
-          ))}
-        </div>
+        const custom = userGroups(groups, row.original.id).filter(group => !group.builtIn)
+        return custom.length ? <span className="text-sm">{custom.map(group => group.name).join(', ')}</span> : <span className="text-sm text-muted-foreground">Everyone</span>
       },
     },
     {
       id: 'allowance',
       accessorFn: user => user.quotaExempt ? 'Unlimited' : user.monthlyPageQuota == null ? 'Default' : `${user.monthlyPageQuota} pages`,
-      header: 'Page allowance',
-      cell: ({ row }) => (
-        <Badge variant={row.original.quotaExempt ? 'default' : 'secondary'}>
-          {row.original.quotaExempt ? 'Unlimited' : row.original.monthlyPageQuota == null ? 'Default' : `${row.original.monthlyPageQuota} pages`}
-        </Badge>
-      ),
+      header: 'Monthly pages',
+      cell: ({ row }) => {
+        const user = row.original
+        if (user.quotaExempt) return <span className="text-sm">Unlimited</span>
+        if (user.monthlyPageQuota != null) return <span className="text-sm tabular-nums">{user.monthlyPageQuota} <span className="text-muted-foreground">personal</span></span>
+        const fromGroups = userGroups(groups, user.id).map(group => group.monthlyPageQuota).filter((value): value is number => value != null)
+        return fromGroups.length
+          ? <span className="text-sm tabular-nums">{Math.max(...fromGroups)} <span className="text-muted-foreground">group</span></span>
+          : <span className="text-sm text-muted-foreground">Default</span>
+      },
     },
     {
       accessorKey: 'status',
@@ -1164,8 +1126,8 @@ function UsersSection({ preview }: { preview: boolean }) {
     {
       id: 'joinedDate',
       accessorFn: user => new Date(user.createdAt).getTime(),
-      header: 'Joined date',
-      cell: ({ row }) => <time dateTime={row.original.createdAt} className="text-xs text-muted-foreground">{new Date(row.original.createdAt).toLocaleString(undefined, { day: '2-digit', month: 'short', year: 'numeric' })}</time>,
+      header: 'Joined',
+      cell: ({ row }) => <time dateTime={row.original.createdAt} className="text-sm text-muted-foreground">{displayDate(row.original.createdAt)}</time>,
     },
     {
       id: 'actions',
@@ -1194,30 +1156,80 @@ function UsersSection({ preview }: { preview: boolean }) {
     getRowId: user => user.id,
     enableRowSelection: true,
   })
+  const [groupQuery, setGroupQuery] = useState('')
+  const [groupSorting, setGroupSorting] = useState<SortingState>([])
+  const [groupPagination, setGroupPagination] = useState<PaginationState>({ pageIndex: 0, pageSize: 10 })
+  const visibleGroups = useMemo(() => {
+    const needle = groupQuery.trim().toLocaleLowerCase()
+    return groups.filter(group => !needle || group.name.toLocaleLowerCase().includes(needle) || group.members.some(member => member.displayName.toLocaleLowerCase().includes(needle)))
+  }, [groups, groupQuery])
+  const groupColumns = useMemo<ColumnDef<AppTableFeatures, Group>[]>(() => [
+    {
+      accessorKey: 'name',
+      header: 'Group',
+      cell: ({ row }) => (
+        <div className="grid gap-0.5 leading-none">
+          <span className="font-semibold text-sm text-foreground">{row.original.name}</span>
+          <span className="text-xs text-muted-foreground">{row.original.builtIn ? 'Built in' : `${row.original.members.length} ${row.original.members.length === 1 ? 'member' : 'members'}`}</span>
+        </div>
+      ),
+    },
+    {
+      id: 'members',
+      accessorFn: group => group.members.map(member => member.displayName).join(', '),
+      header: 'Members',
+      enableSorting: false,
+      cell: ({ row }) => row.original.builtIn
+        ? <span className="text-sm text-muted-foreground">All users</span>
+        : row.original.members.length
+          ? <span className="text-sm">{row.original.members.map(member => member.displayName).join(', ')}</span>
+          : <span className="text-sm text-muted-foreground">No members</span>,
+    },
+    {
+      id: 'allowance',
+      accessorFn: group => group.monthlyPageQuota ?? -1,
+      header: 'Monthly pages',
+      cell: ({ row }) => row.original.monthlyPageQuota == null
+        ? <span className="text-sm text-muted-foreground">Default</span>
+        : <span className="text-sm tabular-nums">{row.original.monthlyPageQuota}</span>,
+    },
+    {
+      id: 'actions',
+      header: () => <span className="table-actions-head">Actions</span>,
+      enableSorting: false,
+      cell: ({ row }) => {
+        const group = row.original
+        if (group.builtIn) return null
+        const available = users.filter(user => !group.members.some(member => member.id === user.id))
+        return <DropdownMenu>
+          <DropdownMenuTrigger className="row-menu-trigger" aria-label={`Manage ${group.name}`}><MoreHorizontal /></DropdownMenuTrigger>
+          <DropdownMenuContent>
+            {available.map(user => <DropdownMenuItem key={user.id} onSelect={() => void addMember(group, user.id)}>Add {user.displayName}</DropdownMenuItem>)}
+            {available.length > 0 && group.members.length > 0 && <DropdownMenuSeparator />}
+            {group.members.map(member => <DropdownMenuItem key={member.id} onSelect={() => void dropMember(group, member.id)}>Remove {member.displayName}</DropdownMenuItem>)}
+            <DropdownMenuSeparator />
+            <DropdownMenuItem danger onSelect={() => void removeGroup(group)}>Delete group</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      },
+    },
+  ], [users])
+  const groupTable = useTable({
+    features: dataTableFeatures,
+    data: visibleGroups,
+    columns: groupColumns,
+    state: { sorting: groupSorting, pagination: groupPagination },
+    onSortingChange: setGroupSorting,
+    onPaginationChange: setGroupPagination,
+    getRowId: group => group.id,
+  })
   return <>
+    <div role="tabpanel" id="ur-panel-users" aria-labelledby="ur-tab-users" hidden={tab !== 'users'} className="grid gap-5">
     {!ready ? <MetricStripSkeleton label="Loading directory" /> : (
     <section className="metrics quota-strip" aria-label="Directory metrics">
-      <MetricCard
-        label="Members"
-        value={users.length}
-        hint={`${users.filter(u => u.status === 'ACTIVE').length} active accounts`}
-        meter={users.length > 0 ? Math.round((users.filter(u => u.status === 'ACTIVE').length / users.length) * 100) : 0}
-      />
-      <MetricCard
-        label="Admins"
-        value={users.filter(u => u.role === 'ADMIN').length}
-        hint="full administration"
-      />
-      <MetricCard
-        label="Groups"
-        value={groups.length}
-        hint={`${groups.filter(g => !g.builtIn).length} custom policy groups`}
-      />
-      <MetricCard
-        label="Exempt"
-        value={users.filter(u => u.quotaExempt).length}
-        hint="unlimited page allowance"
-      />
+      <MetricCard label="Members" value={users.length} />
+      <MetricCard label="Admins" value={users.filter(u => u.role === 'ADMIN').length} />
+      <MetricCard label="Exempt" value={users.filter(u => u.quotaExempt).length} />
     </section>
     )}
 
@@ -1225,16 +1237,8 @@ function UsersSection({ preview }: { preview: boolean }) {
 
     <DataTableFrame
       className="user-directory"
-      title="Users"
-      description="Manage organization members and their printing access."
-      actions={<div className="flex items-center gap-2">
-        <div className="user-search"><Field>
-          <span className="sr-only">Search users</span>
-          <Input type="search" placeholder="Search users..." value={query} onChange={event => { setQuery(event.target.value); setPagination(current => ({ ...current, pageIndex: 0 })) }} />
-        </Field></div>
-        <Button size="sm" onClick={() => setOpen(true)}>+ Add user</Button>
-      </div>}
-      filters={<div className="space-y-3">
+      filters={<div className="user-filter-row">
+        <div className="flex flex-wrap items-center gap-2">
         <div className="filter-pills">
           {(['ALL', 'ACTIVE', 'SUSPENDED'] as const).map(status => {
             const count = status === 'ALL' ? users.length : users.filter(u => u.status === status).length
@@ -1251,102 +1255,50 @@ function UsersSection({ preview }: { preview: boolean }) {
             )
           })}
         </div>
-        <div className="user-filter-row">
-          <div className="flex flex-wrap items-center gap-2">
-            <Select aria-label="Filter by role" value={roleFilter} onValueChange={value => { setRoleFilter(value); setPagination(current => ({ ...current, pageIndex: 0 })) }} className="w-auto" options={[{ value: "ALL", label: "Role: All" }, { value: "ADMIN", label: "Admin" }, { value: "MANAGER", label: "Manager" }, { value: "OPERATOR", label: "Operator" }, { value: "USER", label: "User" }]} />
-            <Select aria-label="Filter by status" value={statusFilter} onValueChange={value => { setStatusFilter(value); setPagination(current => ({ ...current, pageIndex: 0 })) }} className="w-auto" options={[{ value: "ALL", label: "Status: All" }, { value: "ACTIVE", label: "Active" }, { value: "SUSPENDED", label: "Suspended" }]} />
+            <Select aria-label="Filter by role" value={roleFilter} onValueChange={value => { setRoleFilter(value); setPagination(current => ({ ...current, pageIndex: 0 })) }} className="w-auto" options={[{ value: "ALL", label: "Role: All" }, { value: "ADMIN", label: "Admin" }, { value: "MANAGER", label: "Manager" }, { value: "USER", label: "User" }]} />
             <Select aria-label="Filter by group" value={groupFilter} onValueChange={value => { setGroupFilter(value); setPagination(current => ({ ...current, pageIndex: 0 })) }} className="w-auto" options={[{ value: "ALL", label: "Group: All" }, ...groups.map(group => ({ value: group.id, label: group.name }))]} />
             {selectedCount > 0 && <Select aria-label="Add selected users to a group" value="" onValueChange={value => { void addSelectedToGroup(value) }} placeholder="Add selected to group…" className="w-auto" options={groups.filter(group => !group.builtIn).map(group => ({ value: group.id, label: group.name }))} />}
           </div>
-          <Badge variant="muted">
-            {selectedCount > 0 && `${selectedCount} selected`}
-          </Badge>
-        </div>
+          {selectedCount > 0 && <Badge variant="muted">{selectedCount} selected</Badge>}
+          <div className="flex items-center gap-2">
+        <div className="user-search"><Field>
+          <span className="sr-only">Search users</span>
+          <Input type="search" placeholder="Search users..." value={query} onChange={event => { setQuery(event.target.value); setPagination(current => ({ ...current, pageIndex: 0 })) }} />
+        </Field></div>
+        <Button size="sm" onClick={() => setOpen(true)}>+ Add user</Button>
+      </div>
       </div>}
       footer={<TablePagination table={table} noun="users" />}
     >
       {!ready ? <TableRowsSkeleton /> : <DataTable table={table} variant="users" empty={<EmptyState title="No users found" description="No users match the current search and filters." />} />}
     </DataTableFrame>
+    </div>
 
-    <div className="mt-6">
+    <div role="tabpanel" id="ur-panel-groups" aria-labelledby="ur-tab-groups" hidden={tab !== 'groups'} className="grid gap-5">
+    <section className="metrics quota-strip" aria-label="Group metrics">
+      <MetricCard label="Groups" value={groups.length} />
+      <MetricCard label="Custom" value={groups.filter(group => !group.builtIn).length} />
+      <MetricCard label="With an allowance" value={groups.filter(group => group.monthlyPageQuota != null).length} />
+    </section>
     <DataTableFrame
-      title="Groups"
-      description="Named sets for printer access and shared page quotas."
-      actions={<Button size="sm" onClick={() => setGroupOpen(true)}>+ Add group</Button>}
+      filters={<div className="user-filter-row">
+        <p className="m-0 text-sm text-muted-foreground">When someone is in several groups, the highest allowance applies.</p>
+        <div className="flex items-center gap-2">
+          <div className="user-search"><Field>
+            <span className="sr-only">Search groups</span>
+            <Input type="search" placeholder="Search groups..." value={groupQuery} onChange={event => { setGroupQuery(event.target.value); groupTable.setPageIndex(0) }} />
+          </Field></div>
+          <Button size="sm" onClick={() => setGroupOpen(true)}>+ Add group</Button>
+        </div>
+      </div>}
+      footer={<TablePagination table={groupTable} noun="groups" />}
     >
-      <Table className="group-policy-table">
-        <TableHeader>
-          <TableRow>
-            <TableHead className="w-[180px]">Group</TableHead>
-            <TableHead>Members</TableHead>
-            <TableHead className="w-[160px]">Page allowance</TableHead>
-            <TableHead className="w-[220px] text-right">Actions</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {groups.map(group => {
-            const available = users.filter(user => !group.members.some(member => member.id === user.id))
-            return (
-              <TableRow key={group.id}>
-                <TableCell>
-                  <div className="grid gap-0.5">
-                    <strong className="font-semibold text-sm">{group.name}</strong>
-                    <span className="text-xs text-muted-foreground">{group.builtIn ? 'Built in' : 'Custom'}</span>
-                  </div>
-                </TableCell>
-                <TableCell>
-                  <div className="flex flex-wrap gap-1.5 items-center">
-                    {group.members.length ? group.members.map(member => (
-                      <Badge key={member.id} variant="secondary">
-                        {member.displayName}
-                        {!group.builtIn && (
-                          <button
-                            type="button"
-                            className="text-muted-foreground hover:text-foreground ml-0.5 rounded-full size-3.5 inline-flex items-center justify-center text-xs hover:bg-muted"
-                            aria-label={`Remove ${member.displayName} from ${group.name}`}
-                            onClick={() => void dropMember(group, member.id)}
-                          >
-                            ×
-                          </button>
-                        )}
-                      </Badge>
-                    )) : <span className="text-xs text-muted-foreground">No members</span>}
-                  </div>
-                </TableCell>
-                <TableCell>
-                  <Badge variant="outline">
-                    {group.monthlyPageQuota == null ? 'Default' : `${group.monthlyPageQuota} pages`}
-                  </Badge>
-                </TableCell>
-                <TableCell className="text-right">
-                  {!group.builtIn && (
-                    <div className="flex items-center justify-end gap-2">
-                      <Select aria-label={`Add member to ${group.name}`} value="" onValueChange={value => { void addMember(group, value) }} placeholder="Add member…" className="w-auto" options={available.map(user => ({ value: user.id, label: user.displayName }))} />
-                      <Button variant="ghost-destructive" size="sm" onClick={() => void removeGroup(group)}>
-                        Delete
-                      </Button>
-                    </div>
-                  )}
-                </TableCell>
-              </TableRow>
-            )
-          })}
-        </TableBody>
-      </Table>
+      {!ready ? <TableRowsSkeleton /> : <DataTable table={groupTable} variant="users" empty={<EmptyState title="No groups found" description="No groups match the search." />} />}
     </DataTableFrame>
     </div>
-    {open && <AppDialog label="Add a user" onClose={() => setOpen(false)}>
-        <DialogHeader layout="split"><div><p className="eyebrow">New account</p><DialogTitle>Add a user</DialogTitle></div><Button size="sm" variant="outline" onClick={() => setOpen(false)}>Close</Button></DialogHeader>
-        <Form onSubmit={create}>
-          <Field>Name<Input name="displayName" required maxLength={120}/></Field>
-          <Field>Email<Input name="email" type="email" required/></Field>
-          <Field>Temporary password<Input name="password" type="password" minLength={12} required/></Field>
-          <Field>Role<Select name="role" defaultValue="USER" options={[{ value: "USER", label: "User" }, { value: "MANAGER", label: "Manager" }, { value: "OPERATOR", label: "Operator" }, { value: "ADMIN", label: "Admin" }]} /></Field>
-          <DialogFooter><Button type="submit" variant="default">Create user</Button></DialogFooter>
-        </Form>
-    </AppDialog>}
+    {open && <AddUserFlow groups={groups} onClose={() => setOpen(false)} onCreate={createUser} />}
     {selected && <AppDialog size="wide" label={`Manage ${selected.displayName}`} onClose={() => setSelected(undefined)}><DialogHeader layout="split"><div><p className="eyebrow">Account</p><DialogTitle>{selected.displayName}</DialogTitle><p className="muted">Created {new Date(selected.createdAt).toLocaleDateString()} · last sign-in {selected.lastSignedInAt ? new Date(selected.lastSignedInAt).toLocaleString() : 'never'}</p></div><Button size="sm" variant="outline" onClick={() => setSelected(undefined)}>Close</Button></DialogHeader>
-      <Form onSubmit={updateUser}><div className="form-grid"><Field>Name<Input name="displayName" defaultValue={selected.displayName} required /></Field><Field>Email<Input name="email" type="email" defaultValue={selected.email} required /></Field><Field>Role<Select name="role" defaultValue={selected.role} options={[{ value: "USER", label: "User" }, { value: "MANAGER", label: "Manager" }, { value: "OPERATOR", label: "Operator" }, { value: "ADMIN", label: "Admin" }]} /></Field><Field>Status<Select name="status" defaultValue={selected.status} options={[{ value: "ACTIVE", label: "Active" }, { value: "SUSPENDED", label: "Suspended" }]} /></Field><Field>Monthly quota override<Input name="monthlyPageQuota" type="number" min="0" defaultValue={selected.monthlyPageQuota ?? ''} placeholder="Use group or instance policy" /></Field></div><div className="check-row"><CheckboxField name="quotaExempt" defaultChecked={selected.quotaExempt}>Exempt from quota</CheckboxField></div>
+      <Form onSubmit={updateUser}><div className="form-grid"><Field>Name<Input name="displayName" defaultValue={selected.displayName} required /></Field><Field>Email<Input name="email" type="email" defaultValue={selected.email} required /></Field><Field>Role<Select name="role" defaultValue={selected.role} options={[{ value: "USER", label: "User" }, { value: "MANAGER", label: "Manager" }, { value: "ADMIN", label: "Admin" }]} /></Field><Field>Status<Select name="status" defaultValue={selected.status} options={[{ value: "ACTIVE", label: "Active" }, { value: "SUSPENDED", label: "Suspended" }]} /></Field><Field>Monthly quota override<Input name="monthlyPageQuota" type="number" min="0" defaultValue={selected.monthlyPageQuota ?? ''} placeholder="Use group or instance policy" /></Field></div><div className="check-row"><CheckboxField name="quotaExempt" defaultChecked={selected.quotaExempt}>Exempt from quota</CheckboxField></div>
         <fieldset className="group-membership"><legend>Groups</legend>{groups.map(group => <CheckboxField key={group.id} name={`group-${group.id}`} defaultChecked={group.members.some(member => member.id === selected.id)} disabled={group.builtIn}>{group.name}{group.monthlyPageQuota != null ? ` · ${group.monthlyPageQuota} pages/month` : ''}{group.builtIn ? ' · built in' : ''}</CheckboxField>)}</fieldset>
         <DialogFooter><Button type="submit" variant="default">Save account</Button></DialogFooter></Form>
       <Separator className="my-5" />
@@ -1354,9 +1306,7 @@ function UsersSection({ preview }: { preview: boolean }) {
       <Separator className="my-5" />
       <Form onSubmit={resetPassword}><Field>Temporary password<Input name="temporaryPassword" type="password" minLength={12} required /></Field><p className="muted">The user will be prompted to replace this after signing in.</p><DialogFooter><Button type="submit" variant="outline">Reset password</Button></DialogFooter></Form>
     </AppDialog>}
-    {groupOpen && <AppDialog label="Add a group" onClose={() => setGroupOpen(false)}><DialogHeader layout="split"><div><p className="eyebrow">Access policy</p><DialogTitle>Add a group</DialogTitle></div><Button size="sm" variant="outline" onClick={() => setGroupOpen(false)}>Close</Button></DialogHeader>
-      <Form onSubmit={createGroup}><Field>Name<Input name="name" required maxLength={120} /></Field><Field>Monthly quota override<Input name="monthlyPageQuota" type="number" min="0" placeholder="Use the system default" /></Field><DialogFooter><Button type="submit" variant="default">Create group</Button></DialogFooter></Form>
-    </AppDialog>}
+    {groupOpen && <AddGroupFlow users={users} onClose={() => setGroupOpen(false)} onCreate={createGroup} />}
   </>
 }
 
@@ -1387,8 +1337,8 @@ function ReportsSection({ preview }: { preview: boolean }) {
       accessorFn: job => new Date(job.completedAt).getTime(),
       header: 'Completed',
       cell: ({ row }) => (
-        <time dateTime={row.original.completedAt} className="text-xs text-muted-foreground">
-          {new Date(row.original.completedAt).toLocaleString()}
+        <time dateTime={row.original.completedAt} className="text-sm text-muted-foreground">
+          {displayDate(row.original.completedAt, true)}
         </time>
       ),
     },
@@ -1396,53 +1346,35 @@ function ReportsSection({ preview }: { preview: boolean }) {
       accessorKey: 'user',
       header: 'User',
       cell: ({ row }) => (
-        <div className="flex items-center gap-2.5">
-          <Avatar size="sm" bordered>
-            <AvatarFallback>
-              {initials(row.original.user.split('@')[0])}
-            </AvatarFallback>
-          </Avatar>
-          <span className="font-medium text-sm text-foreground">{row.original.user}</span>
-        </div>
+        <span className="text-sm">{row.original.user}</span>
       ),
     },
     {
       accessorKey: 'printer',
       header: 'Printer',
       cell: ({ row }) => (
-        <div className="flex items-center gap-1.5">
-          <PrinterIcon className="size-3.5 text-muted-foreground" />
-          <span className="text-sm font-medium">{row.original.printer || 'Unknown'}</span>
-        </div>
+        <span className="text-sm">{row.original.printer || 'Unknown'}</span>
       ),
     },
     {
       accessorKey: 'printedPages',
       header: 'Pages',
       cell: ({ row }) => (
-        <div className="flex items-center gap-1">
-          <FileText className="size-3.5 text-muted-foreground" />
-          <span className="font-medium text-sm">{row.original.printedPages}</span>
-          <span className="text-xs text-muted-foreground">pgs</span>
-        </div>
+        <span className="text-sm tabular-nums">{row.original.printedPages}</span>
       ),
     },
     {
       accessorKey: 'colorMode',
       header: 'Mode',
       cell: ({ row }) => (
-        <Badge variant={row.original.colorMode === 'COLOR' ? 'default' : 'secondary'}>
-          {row.original.colorMode === 'COLOR' ? 'Color' : 'Mono'}
-        </Badge>
+        <span className="text-sm">{row.original.colorMode === 'COLOR' ? 'Color' : 'Mono'}</span>
       ),
     },
     {
       accessorKey: 'estimatedCost',
       header: 'Cost',
       cell: ({ row }) => (
-        <strong className="font-semibold text-sm text-foreground">
-          {money(row.original.estimatedCost)}
-        </strong>
+        <span className="text-sm tabular-nums">{money(row.original.estimatedCost)}</span>
       ),
     },
   ], [])
@@ -1456,84 +1388,44 @@ function ReportsSection({ preview }: { preview: boolean }) {
     getRowId: job => job.id,
   })
   return <>
-    <Separator className="my-2" />
-    <div className="quota-block">
-      <div className="alt-content-heading">
-        <div>
-          <h2 className="text-xl font-semibold tracking-tight">Reports</h2>
-          <p className="text-muted-foreground mt-1 text-sm">Completed print volume and estimated cost. Pricing is informational; there are no balances or credits.</p>
+      {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
+      {!ready ? <MetricStripSkeleton label="Loading usage" /> : (
+      <section aria-label="Usage" className="metrics quota-strip">
+      <MetricCard label="Jobs" value={totals.completedJobs} />
+      <MetricCard label="Pages" value={totals.printedPages} />
+      <MetricCard label="Estimated cost" value={money(totals.estimatedCost)} />
+      <MetricCard label="Color jobs" value={totals.colorJobs} />
+      </section>
+      )}
+    <DataTableFrame
+      className="report-table"
+      filters={<div className="user-filter-row">
+          <div className="filter-pills" role="group" aria-label="Report period">
+          {([
+            { id: 'all', label: 'All time' },
+            { id: 'month', label: 'This month' },
+            { id: '30', label: 'Last 30 days' },
+            { id: '7', label: 'Last 7 days' },
+          ] as const).map(item => (
+            <button
+              key={item.id}
+              type="button"
+              aria-pressed={range === item.id}
+              className={range === item.id ? 'active' : ''}
+              onClick={() => { setRange(item.id); setPagination(current => ({ ...current, pageIndex: 0 })) }}
+            >
+              {item.label}
+              <small>{filterReportJobs(report.jobs, item.id).length}</small>
+            </button>
+          ))}
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2">
           <Button variant="outline" size="sm" asChild>
             <a href={preview ? '#preview' : '/api/admin/reports/jobs.csv'} download={!preview}>
               <Download aria-hidden="true" className="size-3.5" />
               Export CSV
             </a>
           </Button>
-        </div>
-      </div>
-      {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
-      {!ready ? <MetricStripSkeleton label="Loading usage" /> : (
-      <section aria-label="Usage" className="metrics quota-strip">
-      <MetricCard
-        label="Jobs"
-        value={totals.completedJobs}
-        hint={range === 'all' ? 'all retained history' : 'in selected range'}
-        meter={report.jobs.length > 0 ? Math.round((totals.completedJobs / report.jobs.length) * 100) : 0}
-      />
-      <MetricCard
-        label="Pages"
-        value={totals.printedPages}
-        hint="copies included"
-      />
-      <MetricCard
-        label="Cost"
-        value={money(totals.estimatedCost)}
-        hint="at the recorded rate"
-      />
-      <MetricCard
-        label="Color"
-        value={totals.colorJobs}
-        hint={totals.completedJobs > 0 ? `${Math.round((totals.colorJobs / totals.completedJobs) * 100)}% of completed` : '0% of completed'}
-        meter={totals.completedJobs > 0 ? Math.round((totals.colorJobs / totals.completedJobs) * 100) : 0}
-      />
-      </section>
-      )}
-    </div>
-    <DataTableFrame
-      className="report-table"
-      title="Completed jobs"
-      description="Volume and estimated cost by user and printer."
-      actions={<SelectMenu value={range} onValueChange={value => { setRange(value); setPagination(current => ({ ...current, pageIndex: 0 })) }}>
-        <SelectTrigger className="w-40" aria-label="Report date range"><SelectValue /></SelectTrigger>
-        <SelectContent>
-          <SelectItem value="all">All time</SelectItem>
-          <SelectItem value="month">This month</SelectItem>
-          <SelectItem value="30">Last 30 days</SelectItem>
-          <SelectItem value="7">Last 7 days</SelectItem>
-        </SelectContent>
-      </SelectMenu>}
-      filters={<div className="space-y-3">
-        <div className="filter-pills">
-          {([
-            { id: 'all', label: 'All time' },
-            { id: 'month', label: 'This month' },
-            { id: '30', label: 'Last 30 days' },
-            { id: '7', label: 'Last 7 days' },
-          ] as const).map(item => {
-            const count = filterReportJobs(report.jobs, item.id).length
-            return (
-              <button
-                key={item.id}
-                type="button"
-                className={range === item.id ? 'active' : ''}
-                onClick={() => { setRange(item.id); setPagination(current => ({ ...current, pageIndex: 0 })) }}
-              >
-                {item.label}
-                <small>{count}</small>
-              </button>
-            )
-          })}
         </div>
       </div>}
       footer={<TablePagination table={table} noun="jobs" />}
@@ -1543,27 +1435,51 @@ function ReportsSection({ preview }: { preview: boolean }) {
   </>
 }
 
+const usersReportsTabs = [
+  { id: 'users', label: 'Users' },
+  { id: 'groups', label: 'Groups' },
+  { id: 'reports', label: 'Reports' },
+] as const
+type UsersReportsTab = typeof usersReportsTabs[number]['id']
+
 function UsersReports({ preview }: { preview: boolean }) {
+  const [tab, setTab] = useState<UsersReportsTab>('users')
+  function onKey(event: KeyboardEvent<HTMLDivElement>) {
+    const index = usersReportsTabs.findIndex(item => item.id === tab)
+    const next = event.key === 'ArrowRight' ? index + 1 : event.key === 'ArrowLeft' ? index - 1 : event.key === 'Home' ? 0 : event.key === 'End' ? usersReportsTabs.length - 1 : null
+    if (next === null) return
+    event.preventDefault()
+    const item = usersReportsTabs[(next + usersReportsTabs.length) % usersReportsTabs.length]
+    setTab(item.id)
+    document.getElementById(`ur-tab-${item.id}`)?.focus()
+  }
   return (
-    <main className="page users-page grid gap-6">
-      <div className="quota-block">
-        <div className="alt-content-heading">
-          <div>
-            <h1 className="text-2xl font-semibold tracking-tight">Users & Reports</h1>
-            <p className="text-muted-foreground mt-1 text-sm">Organization members, printing allowances, access policy groups, and print accounting reports.</p>
-          </div>
-          <nav aria-label="Breadcrumb"><span>Admin</span><b>/</b><strong>Users & Reports</strong></nav>
-        </div>
-
-        <UsersSection preview={preview} />
+    <main className="page users-page grid gap-5">
+      <h1 className="text-2xl font-semibold tracking-tight">Users & Reports</h1>
+      <div role="tablist" aria-label="Users & Reports sections" className="flex gap-1 border-b border-border" onKeyDown={onKey}>
+        {usersReportsTabs.map(item => (
+          <button
+            key={item.id}
+            id={`ur-tab-${item.id}`}
+            type="button"
+            role="tab"
+            aria-selected={tab === item.id}
+            aria-controls={`ur-panel-${item.id}`}
+            tabIndex={tab === item.id ? 0 : -1}
+            className={`-mb-px border-b-2 px-3 py-2.5 text-sm font-medium ${tab === item.id ? 'border-foreground text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`}
+            onClick={() => setTab(item.id)}
+          >
+            {item.label}
+          </button>
+        ))}
       </div>
-
-      <ReportsSection preview={preview} />
+      <UsersSection preview={preview} tab={tab} />
+      <div role="tabpanel" id="ur-panel-reports" aria-labelledby="ur-tab-reports" hidden={tab !== 'reports'} className="grid gap-5">
+        <ReportsSection preview={preview} />
+      </div>
     </main>
   )
 }
-
-
 
 function filterReportJobs(jobs: ReportJob[], range: string) {
   if (range === 'all') return jobs
@@ -1578,11 +1494,10 @@ function filterReportJobs(jobs: ReportJob[], range: string) {
 
 const previewSettings: InstanceSettings = { defaultMonthlyPageQuota: 200, quotaTimezone: 'UTC', heldJobTtlHours: 24, completedRetentionHours: 720, failedRetentionHours: 168, maxCopies: 100, maxPagesPerJob: 1000, colorPrintingAllowed: true, updatedAt: new Date().toISOString() }
 
-function SettingsMenu({ user, preview, theme, section, onSection, onClose, onProfile, onSignOut }: { user: CurrentUser; preview: boolean; theme: ReturnType<typeof useTheme>; section: SettingsSection; onSection: (section: SettingsSection) => void; onClose: () => void; onProfile: () => void; onSignOut: () => void }) {
+function SettingsMenu({ user, preview, theme, section, onSection, onClose, onSignOut }: { user: CurrentUser; preview: boolean; theme: ReturnType<typeof useTheme>; section: SettingsSection; onSection: (section: SettingsSection) => void; onClose: () => void; onSignOut: () => void }) {
   const admin = user.role === 'ADMIN'
   const items: { id: SettingsSection; label: string; icon: ReactNode }[] = [
     { id: 'general', label: 'General', icon: <Settings2 className="size-4" /> },
-    { id: 'account', label: 'Account', icon: <UserRound className="size-4" /> },
     ...(admin ? [
       { id: 'policy' as const, label: 'Print policy', icon: <Shield className="size-4" /> },
       { id: 'diagnostics' as const, label: 'Diagnostics', icon: <Activity className="size-4" /> },
@@ -1610,7 +1525,6 @@ function SettingsMenu({ user, preview, theme, section, onSection, onClose, onPro
         <Button variant="ghost" size="icon-sm" aria-label="Close settings" onClick={onClose}><X className="size-4" /></Button>
       </header>
       {section === 'general' && <SettingsGeneral theme={theme} />}
-      {section === 'account' && <SettingsAccount user={user} onProfile={onProfile} />}
       {section === 'policy' && admin && <SettingsPolicy user={user} preview={preview} />}
       {section === 'diagnostics' && admin && <SettingsDiagnostics user={user} preview={preview} />}
     </div>
@@ -1630,15 +1544,6 @@ function SettingsGeneral({ theme }: { theme: ReturnType<typeof useTheme> }) {
         ))}
       </div>
     </div>
-  </section>
-}
-
-function SettingsAccount({ user, onProfile }: { user: CurrentUser; onProfile: () => void }) {
-  return <section className="settings-panel" aria-label="Account">
-    <button type="button" className="settings-link" onClick={onProfile}>
-      <UserRound className="size-4" />
-      <span><strong>My profile</strong><small>{user.email}</small></span>
-    </button>
   </section>
 }
 
@@ -1811,6 +1716,7 @@ function message(error: unknown) { return error instanceof Error ? error.message
 function money(value: number) { return new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD', minimumFractionDigits: 2 }).format(value) }
 function optionalNumber(value: FormDataEntryValue | null) { return value === null || value === '' ? null : Number(value) }
 function formatBytes(value: number) { return value < 1024 * 1024 ? `${Math.max(1, Math.round(value / 1024))} KB` : `${(value / 1024 / 1024).toFixed(1)} MB` }
+function displayDate(value: string, withTime = false) { return new Date(value).toLocaleString(undefined, withTime ? { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' } : { month: 'short', day: 'numeric', year: 'numeric' }) }
 function formatDate(value?: string) { return value ? new Date(value).toLocaleString() : '—' }
 function humanizeReason(value: string) { return value.split(',').map(reason => reason.trim().replace(/-/g, ' ').replace(/\b\w/g, letter => letter.toUpperCase())).join(', ') }
 function jobStatusCopy(status: string) {

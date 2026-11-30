@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 
 /* Compact page selector for the print box.
    Number fields scrub: drag the label, use arrow up or down in the field (shift for ×10), or type. */
@@ -129,7 +129,8 @@ function ScrubField({
   )
 }
 
-export function PageSelect() {
+export function PageSelect({ options: printOptions }: { options?: ReactNode } = {}) {
+  const [tab, setTab] = useState<'pages' | 'options'>('pages')
   const errorId = useId()
   const listId = useId()
   const rootRef = useRef<HTMLDivElement>(null)
@@ -150,6 +151,7 @@ export function PageSelect() {
       setPage(1)
       setCustom('')
       setMenuOpen(false)
+      setTab('pages')
     }
     form.addEventListener('reset', reset)
     return () => form.removeEventListener('reset', reset)
@@ -186,11 +188,21 @@ export function PageSelect() {
   }
 
   return (
-    <div ref={rootRef} className="page-tune" role="group" aria-label="Pages to print">
+    <div ref={rootRef} className="page-tune" role="group" aria-label={printOptions ? 'Print settings' : 'Pages to print'} onInvalidCapture={(event) => {
+      if (printOptions && tab === 'options' && !(event.target as HTMLElement).closest('.page-tune-options')) setTab('pages')
+    }}>
       <input type="hidden" name="pages" value={value} />
       <div className="page-tune-bar">
-        <span className="page-tune-title">Pages</span>
+        {printOptions ? (
+          <div className="page-tune-tabs" role="tablist" aria-label="Print settings">
+            <button type="button" role="tab" aria-selected={tab === 'pages'} onClick={() => setTab('pages')}>Pages</button>
+            <button type="button" role="tab" aria-selected={tab === 'options'} onClick={() => setTab('options')}>Copies &amp; color</button>
+          </div>
+        ) : <span className="page-tune-title">Pages</span>}
       </div>
+      <div className="page-tune-panels">
+      {printOptions && <div className="page-tune-options" role="tabpanel" aria-label="Copies and color" data-inactive={tab !== 'options' || undefined} inert={tab !== 'options'}>{printOptions}</div>}
+      <div data-inactive={tab !== 'pages' || undefined} inert={tab !== 'pages'}>
       <div className="page-tune-body">
         <div className="page-tune-segments" role="group" aria-label="Page selection">
           <span className="page-tune-thumb" aria-hidden="true" data-mode={mode} />
@@ -254,6 +266,8 @@ export function PageSelect() {
           )}
         </div>
       </div>}
+      </div>
+      </div>
     </div>
   )
 }
