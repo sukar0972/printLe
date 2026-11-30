@@ -45,8 +45,8 @@ test('shows the getting-started dialog in the setup preview', () => {
   const setup = screen.getByRole('region', { name: 'Getting started' })
   expect(screen.getByRole('heading', { name: 'Getting started' })).toBeInTheDocument()
   expect(screen.getByRole('heading', { name: 'Create admin account' })).toBeInTheDocument()
-  expect(within(setup).getByText('Add a printer later')).toBeInTheDocument()
-  expect(within(setup).getByText('Invite your team later')).toBeInTheDocument()
+  expect(within(setup).getByText('Add your printer')).toBeInTheDocument()
+  expect(within(setup).getByText('Choose who can sign up')).toBeInTheDocument()
 })
 
 test('validates name before creating the administrator', async () => {
@@ -73,4 +73,34 @@ test('validates email format before submitting', async () => {
 
   expect(await screen.findByRole('alert')).toHaveTextContent('Enter a valid email address')
   expect(loginSpy).not.toHaveBeenCalled()
+})
+
+test('offers account creation when sign-up is open and creates the account', async () => {
+  const calls: string[] = []
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const url = String(input)
+    calls.push(`${init?.method ?? 'GET'} ${url}`)
+    if (url.endsWith('/api/auth/setup')) return new Response(JSON.stringify({ required: false, signup: 'OPEN' }), { headers: { 'Content-Type': 'application/json' } })
+    if (url.endsWith('/api/auth/csrf')) return new Response(JSON.stringify({ token: 't' }), { headers: { 'Content-Type': 'application/json' } })
+    if (url.endsWith('/api/auth/login')) return new Response(JSON.stringify({ authenticated: true }), { headers: { 'Content-Type': 'application/json' } })
+    return new Response(null, { status: 204 })
+  })
+  const onLogin = vi.fn(async () => {})
+  render(<Login onLogin={onLogin} theme={mockTheme} />)
+  await userEvent.click(await screen.findByRole('button', { name: 'Create an account' }))
+  const form = screen.getByRole('form', { name: 'Create an account' })
+  await userEvent.type(within(form).getByLabelText('Your name'), 'Jordan Lee')
+  await userEvent.type(within(form).getByLabelText('Email'), 'jordan@example.com')
+  await userEvent.type(within(form).getByLabelText('Password'), 'a-long-password-1')
+  await userEvent.type(within(form).getByLabelText('Confirm password'), 'a-long-password-1')
+  await userEvent.click(within(form).getByRole('button', { name: 'Create account' }))
+  expect(onLogin).toHaveBeenCalled()
+  expect(calls).toContain('POST /api/auth/signup')
+})
+
+test('hides account creation when sign-up is off', async () => {
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify({ required: false, signup: 'NONE' }), { headers: { 'Content-Type': 'application/json' } }))
+  render(<Login onLogin={async () => {}} theme={mockTheme} />)
+  expect(await screen.findByText('Forgot your password? Ask your administrator.')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Create an account' })).not.toBeInTheDocument()
 })

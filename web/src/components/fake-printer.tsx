@@ -167,7 +167,7 @@ export function FakePrinter({ preview, onPrinters }: { preview: boolean; onPrint
                   </div>
                 </div>
                 <ol className="list-decimal space-y-2 pl-5 text-sm text-muted-foreground">
-                  <li>Enable the fake printer, then open <strong>Printers → Add IPP printer</strong> and paste this address.</li>
+                  <li>Enable the fake printer, then open <strong>Printers → Add printer</strong> and paste this address.</li>
                   <li>Upload a PDF in Print queue and release it to the fake printer.</li>
                   <li>Return here to inspect delivery. Complete or fail the mock job below, or cancel it from Print queue.</li>
                 </ol>

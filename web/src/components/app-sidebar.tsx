@@ -1,4 +1,4 @@
-import { EllipsisVertical, LogOut, Settings2, UserRound } from 'lucide-react'
+import { EllipsisVertical, LogOut, Monitor, Moon, Sun, UserRound } from 'lucide-react'
 import type { ReactNode } from 'react'
 import {
   SidebarContent,
@@ -13,6 +13,7 @@ import {
   useSidebar,
 } from '@/components/ui/sidebar'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
+import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Progress } from '@/components/ui/progress'
 import { PrintleLogo } from '@/components/logo'
@@ -20,6 +21,7 @@ import type { Quota } from '@/api'
 
 import type { Page } from '@/lib/navigation'
 export type PrintlePage = Page
+export type ThemeControl = { value: 'light' | 'dark' | 'system'; set: (value: 'light' | 'dark' | 'system') => void }
 
 export type NavIconName = 'queue' | 'profile' | 'printer' | 'users' | 'reports' | 'users-reports' | 'settings'
 
@@ -41,7 +43,7 @@ type AppSidebarProps = {
   user: { displayName: string; email: string }
   quota?: Quota
   onProfile: () => void
-  onSettings: () => void
+  theme: ThemeControl
   onSignOut: () => void
   themeControl?: ReactNode
   renderIcon: (name: NavIconName) => ReactNode
@@ -114,13 +116,13 @@ function NavUser({
   user,
   quota,
   onProfile,
-  onSettings,
+  theme,
   onSignOut,
 }: {
   user: { displayName: string; email: string }
   quota?: Quota
   onProfile: () => void
-  onSettings: () => void
+  theme: ThemeControl
   onSignOut: () => void
 }) {
   const { isMobile } = useSidebar()
@@ -172,10 +174,16 @@ function NavUser({
               <UserRound className="size-4" />
               Profile
             </DropdownMenuItem>
-            <DropdownMenuItem onSelect={onSettings}>
-              <Settings2 className="size-4" />
-              Settings
-            </DropdownMenuItem>
+            <div className="flex items-center justify-between gap-2 px-2 py-1.5 text-sm">
+              <span>Theme</span>
+              <div className="flex gap-1 rounded-md bg-muted p-1" role="group" aria-label="Theme">
+                {(['light', 'dark', 'system'] as const).map(value => (
+                  <Button key={value} variant={theme.value === value ? 'default' : 'ghost'} size="icon-sm" aria-pressed={theme.value === value} aria-label={value === 'light' ? 'Light' : value === 'dark' ? 'Dark' : 'System'} onClick={() => theme.set(value)}>
+                    {value === 'light' ? <Sun className="size-4" /> : value === 'dark' ? <Moon className="size-4" /> : <Monitor className="size-4" />}
+                  </Button>
+                ))}
+              </div>
+            </div>
             <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={onSignOut}>
               <LogOut className="size-4" />
@@ -195,7 +203,7 @@ export function AppSidebarBody({
   user,
   quota,
   onProfile,
-  onSettings,
+  theme,
   onSignOut,
   themeControl,
   renderIcon,
@@ -237,7 +245,7 @@ export function AppSidebarBody({
       </SidebarContent>
       <SidebarFooter>
         {themeControl ? <div className="px-2 pb-1">{themeControl}</div> : null}
-        <NavUser user={user} quota={quota} onProfile={() => closeAndRun(onProfile)} onSettings={() => closeAndRun(onSettings)} onSignOut={() => closeAndRun(onSignOut)} />
+        <NavUser user={user} quota={quota} onProfile={() => closeAndRun(onProfile)} theme={theme} onSignOut={() => closeAndRun(onSignOut)} />
       </SidebarFooter>
     </>
   )

@@ -7,6 +7,8 @@ services:
     working_dir: /workspace
     volumes: [./server:/workspace, maven_cache:/root/.m2]
     ports: ["8081:8080"]
+    environment:
+      PRINTLE_FAKE_PRINTER: "true"
   web:
     image: node:24-alpine
     build: !reset null

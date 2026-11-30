@@ -11,9 +11,11 @@ export function looksLikeEmail(value: string) {
 }
 
 const steps = [
-  { id: 'admin', label: 'Create admin account', current: true },
-  { id: 'printer', label: 'Add a printer later', optional: true },
-  { id: 'team', label: 'Invite your team later', optional: true },
+  { id: 'admin', label: 'Create your account', current: true },
+  { id: 'mode', label: 'Choose how people print' },
+  { id: 'printer', label: 'Add your printer' },
+  { id: 'test', label: 'Print a test page' },
+  { id: 'signup', label: 'Choose who can sign up' },
 ]
 
 export function SetupDialog({ onComplete, preview = false }: { onComplete: () => Promise<void>; preview?: boolean }) {

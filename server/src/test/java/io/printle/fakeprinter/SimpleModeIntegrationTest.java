@@ -1,0 +1,94 @@
+package io.printle.fakeprinter;
+
+import com.jayway.jsonpath.JsonPath;
+import io.printle.job.JobStatePoller;
+import io.printle.printer.PrinterPoller;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.PDPage;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockHttpSession;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
+
+import java.io.ByteArrayOutputStream;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+/** PRINTLE_SIMPLE_MODE=true: people print straight away without signing in, like the original printLe. */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {"printle.fake-printer=true", "printle.simple-mode=true"})
+@org.springframework.context.annotation.Import(io.printle.PostgresTestConfiguration.class)
+@AutoConfigureMockMvc
+class SimpleModeIntegrationTest {
+    @LocalServerPort int port;
+    @Autowired MockMvc mvc;
+    @Autowired FakePrinterService fake;
+    @MockitoBean PrinterPoller printerPoller;
+    @MockitoBean JobStatePoller jobPoller;
+    static final RequestPostProcessor ADMIN = user("admin@test.local").roles("ADMIN");
+
+    @BeforeEach void defaultPrinter() throws Exception {
+        fake.enable(true);
+        String uri = "ipp://" + io.printle.TestNetworkAddress.host() + ":" + port + fake.snapshot().path();
+        var list = mvc.perform(get("/api/printers").with(ADMIN)).andReturn().getResponse().getContentAsString();
+        java.util.List<String> ids = JsonPath.read(list, "$[?(@.ippUri == '" + uri + "')].id");
+        String printerId = ids.isEmpty()
+            ? JsonPath.read(mvc.perform(post("/api/printers/ipp").with(ADMIN).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"name\":\"Simple printer\",\"uri\":\"" + uri + "\"}")).andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString(), "$.id")
+            : ids.get(0);
+        // Holding stays on for signed-in people; guests still print straight away.
+        mvc.perform(put("/api/admin/system/workflow").with(ADMIN).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"holdJobs\":true,\"quotaEnabled\":true,\"signupMode\":\"NONE\",\"allowedEmails\":[],\"defaultPrinterId\":\"" + printerId + "\"}"))
+            .andExpect(status().isOk());
+    }
+
+    @Test void visitorsPrintStraightAwayAndOnlySeeTheirOwnDocuments() throws Exception {
+        var alice = new MockHttpSession(); var bob = new MockHttpSession();
+        mvc.perform(get("/api/auth/me").session(alice)).andExpect(status().isOk())
+            .andExpect(jsonPath("$.guest").value(true)).andExpect(jsonPath("$.role").value("USER"));
+
+        String body = mvc.perform(multipart("/api/jobs").file(new MockMultipartFile("file", "alice.pdf", "application/pdf", pdf())).session(alice).with(csrf()))
+            .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        assertNotEquals("HELD", JsonPath.read(body, "$.status"));
+        String jobId = JsonPath.read(body, "$.id"); int remoteId = JsonPath.read(body, "$.ippJobId");
+        assertTrue(fake.snapshot().jobs().stream().anyMatch(job -> job.id() == remoteId));
+
+        mvc.perform(get("/api/jobs").session(alice)).andExpect(jsonPath("$[?(@.id == '" + jobId + "')]").isNotEmpty());
+        mvc.perform(get("/api/jobs").session(bob)).andExpect(jsonPath("$[?(@.id == '" + jobId + "')]").isEmpty());
+        mvc.perform(delete("/api/jobs/{id}", jobId).session(bob).with(csrf())).andExpect(status().isNotFound());
+    }
+
+    @Test void guestsCannotDoAnythingElse() throws Exception {
+        mvc.perform(get("/api/admin/users")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/admin/system/settings")).andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/printers/ipp").with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"x\",\"uri\":\"ipp://10.0.0.9/ipp/print\"}"))
+            .andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/auth/password").with(csrf()).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"currentPassword\":\"x\",\"newPassword\":\"a-long-password-1\"}")).andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/auth/login").with(csrf()).param("email", "guest@printle.local").param("password", "")).andExpect(status().isUnauthorized());
+    }
+
+    @Test void signedInPeopleKeepTheNormalWorkflow() throws Exception {
+        mvc.perform(get("/api/auth/me").with(ADMIN)).andExpect(jsonPath("$.guest").value(false));
+        mvc.perform(multipart("/api/jobs").file(new MockMultipartFile("file", "admin.pdf", "application/pdf", pdf())).with(ADMIN).with(csrf()))
+            .andExpect(status().isCreated()).andExpect(jsonPath("$.status").value("HELD"));
+    }
+
+    private static byte[] pdf() throws Exception {
+        try (var document = new PDDocument()) {
+            document.addPage(new PDPage());
+            var out = new ByteArrayOutputStream(); document.save(out); return out.toByteArray();
+        }
+    }
+}

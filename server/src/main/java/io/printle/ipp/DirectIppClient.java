@@ -26,6 +26,13 @@ public class DirectIppClient {
         try {
             URI uri = URI.create(value == null ? "" : value.trim());
             String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase();
+            // Printers often show their address as http(s)://; that is IPP (or IPPS) over the same connection.
+            if ((scheme.equals("http") || scheme.equals("https")) && uri.getRawAuthority() != null) {
+                scheme = scheme.equals("https") ? "ipps" : "ipp";
+                uri = URI.create(scheme + "://" + uri.getRawAuthority()
+                    + (uri.getRawPath() == null || uri.getRawPath().isEmpty() ? "/ipp/print" : uri.getRawPath())
+                    + (uri.getRawQuery() == null ? "" : "?" + uri.getRawQuery()) + (uri.getRawFragment() == null ? "" : "#" + uri.getRawFragment()));
+            }
             String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase();
             if (!(scheme.equals("ipp") || scheme.equals("ipps"))
                 || host.isBlank()
@@ -35,7 +42,7 @@ public class DirectIppClient {
                 throw new IllegalArgumentException();
             return uri.toASCIIString();
         } catch (IllegalArgumentException e) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Enter an ipp:// or ipps:// printer URL on your network, without credentials, a query, or a fragment");
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Enter an ipp://, ipps://, http:// or https:// printer link on your network, without a password, ? or #");
         }
     }
 

@@ -1,4 +1,4 @@
-export type CurrentUser = { id: string; email: string; displayName: string; role: 'ADMIN' | 'MANAGER' | 'USER'; passwordChangeRequired?: boolean }
+export type CurrentUser = { id: string; email: string; displayName: string; role: 'ADMIN' | 'MANAGER' | 'USER'; passwordChangeRequired?: boolean; fakePrinter?: boolean; setupRequired?: boolean; guest?: boolean }
 export type Job = { id: string; filename: string; sizeBytes: number; pages: number; copies: number; colorMode: string; duplexMode: string; status: string; createdAt: string; ippJobId?: number; ippUri?: string; ippStateReasons?: string; submittedAt?: string; completedAt?: string; expiresAt?: string; printerId?: string; printerName?: string; estimatedCost?: number; costRateVersion?: number; pricedAt?: string; attempt: number; manualPhase?: string; pageRange?: string; oddIppJobId?: number; evenIppJobId?: number }
 export type Quota = { limit: number; used: number; pending: number; remaining: number | null; exempt: boolean }
 export type ManagedUser = { id: string; email: string; displayName: string; role: CurrentUser['role']; status: 'ACTIVE' | 'SUSPENDED'; monthlyPageQuota: number | null; quotaExempt: boolean; createdAt: string; lastSignedInAt?: string; passwordChangeRequired?: boolean }
@@ -8,7 +8,10 @@ export type Group = { id: string; name: string; monthlyPageQuota: number | null;
 export type AclRule = { id?: string; principalType: 'USER' | 'GROUP'; principalId: string; permission: 'VIEW' | 'SUBMIT' | 'RELEASE_OWN' | 'RELEASE_ANY' | 'MANAGE' }
 export type ReportJob = { id: string; completedAt: string; user: string; printer?: string; printedPages: number; colorMode: string; estimatedCost: number; rateVersion?: number }
 export type Report = { completedJobs: number; printedPages: number; estimatedCost: number; jobs: ReportJob[] }
-export type InstanceSettings = { defaultMonthlyPageQuota: number; quotaTimezone: string; heldJobTtlHours: number; completedRetentionHours: number; failedRetentionHours: number; maxCopies: number; maxPagesPerJob: number; colorPrintingAllowed: boolean; updatedAt: string }
+export type InstanceSettings = { defaultMonthlyPageQuota: number; quotaTimezone: string; heldJobTtlHours: number; completedRetentionHours: number; failedRetentionHours: number; maxCopies: number; maxPagesPerJob: number; colorPrintingAllowed: boolean; updatedAt: string; setupCompleted?: boolean; holdJobs?: boolean; quotaEnabled?: boolean; signupMode?: SignupMode; allowedEmails?: string[]; defaultPrinterId?: string | null }
+export type SignupMode = 'NONE' | 'LIST' | 'OPEN'
+export type Workflow = { holdJobs: boolean; quotaEnabled: boolean; signupMode: SignupMode; allowedEmails: string[]; defaultPrinterId: string | null }
+export type DiscoveredPrinter = { name: string; uri: string; encrypted: boolean; color: boolean; added: boolean }
 export type Diagnostics = { database: string; storage: string; printing: string; registeredPrinters: number }
 
 let csrfToken: string | undefined
@@ -68,7 +71,9 @@ export const api = {
   fakePrinterJobState: (id: number, state: string) => request<void>(`/api/admin/fake-printer/jobs/${id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ state }) }),
   clearFakePrinterEvents: () => request<void>('/api/admin/fake-printer/events', { method: 'DELETE' }),
   me: () => request<CurrentUser>('/api/auth/me'),
-  setup: () => request<{ required: boolean }>('/api/auth/setup'),
+  setup: () => request<{ required: boolean; signup?: SignupMode }>('/api/auth/setup'),
+  signup: (body: { email: string; displayName: string; password: string }) =>
+    request<void>('/api/auth/signup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
   completeSetup: (body: { email: string; displayName: string; password: string }) =>
     request<void>('/api/auth/setup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
   login: async (email: string, password: string) => {
@@ -107,4 +112,8 @@ export const api = {
   settings: () => request<InstanceSettings>('/api/admin/system/settings'),
   updateSettings: (body: object) => request<InstanceSettings>('/api/admin/system/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
   diagnostics: () => request<Diagnostics>('/api/admin/system/diagnostics'),
+  updateWorkflow: (body: Workflow) => request<InstanceSettings>('/api/admin/system/workflow', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+  finishSetup: () => request<InstanceSettings>('/api/admin/system/setup/complete', { method: 'POST' }),
+  discoverPrinters: () => request<DiscoveredPrinter[]>('/api/printers/discover'),
+  printTestPage: (id: string) => request<{ ippJobId: number }>(`/api/printers/${id}/test-page`, { method: 'POST' }),
 }

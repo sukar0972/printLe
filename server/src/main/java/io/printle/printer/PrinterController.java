@@ -22,7 +22,8 @@ import io.printle.user.AppUserRepository;
 public class PrinterController {
     private final PrinterRepository printers; private final PrinterService service; private final PrinterAccessService access;
     private final PrinterAclRepository acls; private final AuditService audit; private final AppUserRepository users;
-    public PrinterController(PrinterRepository printers, PrinterService service, PrinterAccessService access, PrinterAclRepository acls, AuditService audit, AppUserRepository users) { this.printers = printers; this.service = service; this.access = access; this.acls = acls; this.audit = audit; this.users = users; }
+    private final PrinterDiscovery discovery;
+    public PrinterController(PrinterRepository printers, PrinterService service, PrinterAccessService access, PrinterAclRepository acls, AuditService audit, AppUserRepository users, PrinterDiscovery discovery) { this.discovery = discovery; this.printers = printers; this.service = service; this.access = access; this.acls = acls; this.audit = audit; this.users = users; }
     @GetMapping public List<PrinterView> list(Authentication auth) { return printers.findAll().stream().filter(p -> access.allowed(auth.getName(), p, PrinterPermission.VIEW) || access.allowed(auth.getName(), p, PrinterPermission.RELEASE_OWN)).map(PrinterView::from).toList(); }
     @PostMapping("/ipp") @ResponseStatus(HttpStatus.CREATED) @PreAuthorize("hasRole('ADMIN')")
     public PrinterView addIpp(@Valid @RequestBody AddIppPrinter request, Authentication auth) {
@@ -32,6 +33,18 @@ public class PrinterController {
     }
     public record AddIppPrinter(@NotBlank @Size(max=120) String name, @NotBlank @Size(max=1024) String uri) {}
 
+    @GetMapping("/discover") @PreAuthorize("hasRole('ADMIN')")
+    public List<DiscoveredPrinter> discover() {
+        var known = printers.findAll().stream().map(Printer::getIppUri).filter(java.util.Objects::nonNull).collect(java.util.stream.Collectors.toSet());
+        return discovery.discover().stream().map(p -> new DiscoveredPrinter(p.name(), p.uri(), p.encrypted(), p.color(), known.contains(p.uri()))).toList();
+    }
+    public record DiscoveredPrinter(String name, String uri, boolean encrypted, boolean color, boolean added) {}
+    @PostMapping("/{id}/test-page") @PreAuthorize("hasRole('ADMIN')")
+    public java.util.Map<String, Integer> testPage(@PathVariable UUID id, Authentication auth) {
+        int job = service.printTestPage(id, auth.getName());
+        record(auth, "PRINTER_TEST_PAGE", id, "IPP job " + job);
+        return java.util.Map.of("ippJobId", job);
+    }
     @PostMapping("/sync") @PreAuthorize("hasRole('ADMIN')")
     public List<PrinterView> sync(Authentication auth) { var result = service.refresh(); record(auth, "PRINTERS_SYNCHRONIZED", null, result.size() + " printers"); return result.stream().map(PrinterView::from).toList(); }
     @PutMapping("/{id}") @PreAuthorize("hasRole('ADMIN')")

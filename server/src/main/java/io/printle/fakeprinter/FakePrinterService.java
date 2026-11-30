@@ -11,6 +11,7 @@ import java.time.Instant;
 import java.util.*;
 
 @Service
+@org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(prefix = "printle", name = "fake-printer", havingValue = "true")
 public class FakePrinterService {
     static final int MAX_BODY = 26 * 1024 * 1024;
     private static final int MAX_EVENTS = 200, MAX_JOBS = 100;

@@ -226,15 +226,6 @@ body {
   background-image: var(--card-gradient);
 }
 @keyframes select-in { from { opacity: 0; transform: translateY(-3px) scale(.98); } }
-.settings-menu-nav { display: flex; flex-direction: column; gap: 8px; padding: 20px 12px; border-right: 1px solid var(--border); background: color-mix(in srgb, var(--muted) 35%, var(--popover)); }
-.settings-menu-nav h2 { margin: 0 8px 8px; font-size: 18px; }
-.settings-menu-nav nav { display: grid; gap: 2px; }
-.settings-menu-pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-.settings-menu-pane > header { display: flex; align-items: center; justify-content: space-between; min-height: 60px; padding: 0 20px; }
-.settings-menu-pane > header h2 { margin: 0; font-size: 18px; }
-.settings-menu-pane > :not(header) { overflow: auto; padding: 4px 20px 20px; }
-.settings-panel h3 { margin: 0 0 10px; font-size: 14px; font-weight: 600; }
-.settings-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 56px; padding: 10px 14px; border-radius: 12px; background: color-mix(in srgb, var(--muted) 45%, transparent); }
 @media (max-width: 700px) {
   .settings-menu-nav { border-right: 0; border-bottom: 1px solid var(--border); }
   .settings-menu-nav nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }

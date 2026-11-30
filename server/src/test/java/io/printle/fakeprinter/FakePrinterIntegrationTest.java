@@ -26,7 +26,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = "printle.fake-printer=true")
 @org.springframework.context.annotation.Import(io.printle.PostgresTestConfiguration.class)
 @AutoConfigureMockMvc
 @WithMockUser(username = "admin@test.local", roles = "ADMIN")

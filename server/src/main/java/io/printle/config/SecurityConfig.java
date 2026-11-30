@@ -46,13 +46,14 @@ public class SecurityConfig {
             .orElseThrow(() -> new org.springframework.security.core.userdetails.UsernameNotFoundException("Invalid credentials"));
     }
 
-    @Bean SecurityFilterChain securityFilterChain(HttpSecurity http, ObjectMapper objectMapper, AppUserRepository users, AuditService audit, org.springframework.security.core.session.SessionRegistry sessions, RateLimitService rateLimitService, ClientAddressResolver addresses) throws Exception {
+    @Bean SecurityFilterChain securityFilterChain(HttpSecurity http, ObjectMapper objectMapper, AppUserRepository users, AuditService audit, org.springframework.security.core.session.SessionRegistry sessions, RateLimitService rateLimitService, ClientAddressResolver addresses, io.printle.guest.GuestAccess guests) throws Exception {
         var csrf = CookieCsrfTokenRepository.withHttpOnlyFalse();
         csrf.setCookiePath("/");
         var handler = new CsrfTokenRequestAttributeHandler();
         handler.setCsrfRequestAttributeName(null);
         return http
             .addFilterBefore(new LoginRateLimitFilter(rateLimitService, objectMapper, addresses), org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter.class)
+            .addFilterBefore(new io.printle.guest.GuestAccessFilter(guests), org.springframework.security.web.authentication.AnonymousAuthenticationFilter.class)
             .csrf(config -> config.csrfTokenRepository(csrf).csrfTokenRequestHandler(handler)
                 .ignoringRequestMatchers("/api/fake-printer/ipp/*"))
             .headers(headers -> headers
@@ -61,7 +62,7 @@ public class SecurityConfig {
                 .contentTypeOptions(options -> {}))
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers(org.springframework.http.HttpMethod.POST, "/api/fake-printer/ipp/*").permitAll()
-                .requestMatchers("/actuator/health/**", "/api/auth/csrf", "/api/auth/login", "/api/auth/setup").permitAll()
+                .requestMatchers("/actuator/health/**", "/api/auth/csrf", "/api/auth/login", "/api/auth/setup", "/api/auth/signup").permitAll()
                 .anyRequest().authenticated())
             .sessionManagement(session -> session.maximumSessions(-1).sessionRegistry(sessions)
                 .expiredSessionStrategy(event -> {

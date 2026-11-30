@@ -29,6 +29,8 @@ import java.util.Map;
 public class AuthController {
     private final AppUserRepository users; private final UserGroupRepository groups; private final PasswordEncoder passwords; private final AuditService audit;
     private final SessionRegistry sessions;
+    @org.springframework.beans.factory.annotation.Autowired private io.printle.config.InstanceSettingsService settings;
+    @org.springframework.beans.factory.annotation.Value("${printle.fake-printer:false}") private boolean fakePrinter;
     public AuthController(AppUserRepository users, UserGroupRepository groups, PasswordEncoder passwords, AuditService audit, SessionRegistry sessions) {
         this.users = users; this.groups = groups; this.passwords = passwords; this.audit = audit; this.sessions = sessions;
     }
@@ -37,7 +39,27 @@ public class AuthController {
     public Map<String, String> csrf(CsrfToken token) { return Map.of("token", token.getToken()); }
 
     @GetMapping("/setup")
-    public Map<String, Boolean> setup() { return Map.of("required", users.count() == 0); }
+    public Map<String, Object> setup() {
+        // Tells the sign-in page whether to show first-run setup and a "Create an account" link.
+        var signup = users.count() == 0 ? io.printle.config.SignupMode.NONE : settings.current().getSignupMode();
+        return Map.of("required", users.count() == 0, "signup", signup.name());
+    }
+
+    @PostMapping("/signup") @ResponseStatus(HttpStatus.NO_CONTENT) @Transactional
+    public void signup(@Valid @RequestBody SetupRequest request) {
+        var policy = settings.current();
+        String email = request.email().trim();
+        if (policy.getSignupMode() == io.printle.config.SignupMode.NONE)
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Sign-up is turned off. Ask your administrator for an account.");
+        if (!policy.allowsSignup(email))
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "This email address isn't on the sign-up list. Ask your administrator to add it.");
+        if (users.findByEmailIgnoreCase(email).isPresent())
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "An account with this email already exists. Sign in instead.");
+        var everyone = groups.findByNameForUpdate("Everyone").orElseThrow();
+        var user = users.save(new AppUser(email, request.displayName().trim(), passwords.encode(request.password()), Role.USER));
+        everyone.addMember(user);
+        audit.record(user, "USER_SIGNED_UP", "USER", user.getId().toString(), policy.getSignupMode() == io.printle.config.SignupMode.OPEN ? "Open sign-up" : "Sign-up list");
+    }
 
     @PostMapping("/setup") @ResponseStatus(HttpStatus.NO_CONTENT) @Transactional
     public void completeSetup(@Valid @RequestBody SetupRequest request) {
@@ -53,7 +75,9 @@ public class AuthController {
     @GetMapping("/me")
     public UserView me(Authentication authentication) {
         var user = users.findByEmailIgnoreCase(authentication.getName()).orElseThrow();
-        return new UserView(user.getId().toString(), user.getEmail(), user.getDisplayName(), user.getRole().name(), user.isPasswordChangeRequired());
+        return new UserView(user.getId().toString(), user.getEmail(), user.getDisplayName(), user.getRole().name(), user.isPasswordChangeRequired(), fakePrinter && user.getRole() == Role.ADMIN,
+            user.getRole() == Role.ADMIN && !settings.current().isSetupCompleted(),
+            io.printle.guest.GuestAccess.isGuest(user.getEmail()));
     }
     @PostMapping("/password") @ResponseStatus(HttpStatus.NO_CONTENT) @Transactional
     public void changePassword(Authentication authentication, HttpServletRequest http, @Valid @RequestBody PasswordChange request) {
@@ -83,5 +107,5 @@ public class AuthController {
     }
     public record PasswordChange(@NotBlank String currentPassword, @NotBlank @Size(min=12, max=128) String newPassword) {}
     public record SetupRequest(@NotBlank @Email String email, @NotBlank @Size(min=1, max=80) String displayName, @NotBlank @Size(min=12, max=128) String password) {}
-    public record UserView(String id, String email, String displayName, String role, boolean passwordChangeRequired) {}
+    public record UserView(String id, String email, String displayName, String role, boolean passwordChangeRequired, boolean fakePrinter, boolean setupRequired, boolean guest) {}
 }

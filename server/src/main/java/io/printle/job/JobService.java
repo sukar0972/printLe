@@ -82,7 +82,7 @@ public class JobService {
         var owner = users.findByEmailForUpdate(email).orElseThrow();
         int requestedPages = pages * copies;
         int limit = effectiveLimit(owner, policy);
-        quotas.requireCapacity(owner, requestedPages, limit, monthStart(policy));
+        if (policy.isQuotaEnabled()) quotas.requireCapacity(owner, requestedPages, limit, monthStart(policy));
         var originalName = safeName(file.getOriginalFilename());
         var storageKey = UUID.randomUUID() + ".pdf";
         try { Files.write(storage.resolve(storageKey), bytes, StandardOpenOption.CREATE_NEW); }
@@ -344,7 +344,7 @@ public class JobService {
         if (!Files.exists(storage.resolve(job.getStorageKey()))) throw new ResponseStatusException(HttpStatus.GONE, "The retained document is no longer available");
         var owner = users.findByEmailForUpdate(email).orElseThrow();
         var policy = settings.current(); int limit = effectiveLimit(owner, policy);
-        quotas.requireCapacity(owner, job.getPages() * job.getCopies(), limit, monthStart(policy));
+        if (policy.isQuotaEnabled()) quotas.requireCapacity(owner, job.getPages() * job.getCopies(), limit, monthStart(policy));
         job.prepareRetry(Instant.now().plus(Duration.ofHours(policy.getHeldJobTtlHours()))); quotas.reserve(job);
         audit.record(owner, "JOB_RETRY_CREATED", "PRINT_JOB", id.toString(), "Attempt " + job.getAttempt());
         return job;
@@ -384,7 +384,8 @@ public class JobService {
         var policy = settings.current(); int limit = effectiveLimit(owner, policy);
         var usage = quotas.usage(owner, monthStart(policy));
         int used = usage.used(), pending = usage.pending();
-        return new QuotaView(limit, used, pending, owner.isQuotaExempt() ? null : Math.max(0, limit - used - pending), owner.isQuotaExempt());
+        boolean unlimited = owner.isQuotaExempt() || !policy.isQuotaEnabled();
+        return new QuotaView(limit, used, pending, unlimited ? null : Math.max(0, limit - used - pending), unlimited);
     }
 
     public void expireHeldJobs() {

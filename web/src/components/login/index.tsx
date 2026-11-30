@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from 'react'
-import { api } from '@/api'
+import { api, type SignupMode } from '@/api'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Input as TextField } from '@/components/ui/input'
@@ -17,11 +17,14 @@ function isSetupPreview(hash = typeof location === 'undefined' ? '' : location.h
   return hash.startsWith('#setup')
 }
 
-export function Login({ onLogin, theme, notice }: LoginProps) {
+export function Login({ onLogin, theme, notice, onBack }: LoginProps) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [setupPreview, setSetupPreview] = useState(isSetupPreview)
   const [setupRequired, setSetupRequired] = useState<boolean | null>(setupPreview ? true : null)
+  const [signupMode, setSignupMode] = useState<SignupMode>('NONE')
+  // The sign-up link people are given ends in #signup and opens the form straight away.
+  const [creating, setCreating] = useState(() => typeof location !== 'undefined' && location.hash === '#signup')
 
   useEffect(() => {
     const sync = () => setSetupPreview(isSetupPreview())
@@ -35,7 +38,7 @@ export function Login({ onLogin, theme, notice }: LoginProps) {
       return
     }
     api.setup()
-      .then((status) => setSetupRequired(status.required))
+      .then((status) => { setSetupRequired(status.required); setSignupMode(status.signup ?? 'NONE') })
       .catch(() => setSetupRequired(false))
   }, [setupPreview])
 
@@ -54,6 +57,30 @@ export function Login({ onLogin, theme, notice }: LoginProps) {
       await onLogin()
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not sign in')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function createAccount(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const data = new FormData(event.currentTarget)
+    const displayName = String(data.get('displayName')).trim()
+    const email = String(data.get('email')).trim()
+    const password = String(data.get('password'))
+    if (!displayName) return setError('Enter your name')
+    if (!looksLikeEmail(email)) return setError('Enter a valid email address')
+    if (password.length < 12) return setError('Use at least 12 characters for your password')
+    if (password !== String(data.get('confirm'))) return setError('Passwords do not match')
+    setBusy(true)
+    setError('')
+    try {
+      await api.signup({ displayName, email, password })
+      await api.login(email, password)
+      if (location.hash === '#signup') history.replaceState(null, '', location.pathname)
+      await onLogin()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not create your account')
     } finally {
       setBusy(false)
     }
@@ -83,6 +110,22 @@ export function Login({ onLogin, theme, notice }: LoginProps) {
         <ThemeToggle theme={theme} />
       </div>
       <PrintleLogo className="h-auto w-36" />
+      {creating && signupMode !== 'NONE' ? (
+        <form aria-label="Create an account" className="grid w-full max-w-sm gap-4 rounded-xl border bg-card p-8 shadow-sm" noValidate onSubmit={createAccount}>
+          <div className="grid gap-1.5">
+            <h1 className="m-0 text-xl font-semibold tracking-tight">Create an account</h1>
+            <p className="text-muted-foreground m-0 text-sm">
+              {signupMode === 'LIST' ? 'Use the email address your administrator added to the sign-up list.' : 'Anyone on this network can make an account.'}
+            </p>
+          </div>
+          <div className="grid gap-2"><Label htmlFor="signup-name">Your name</Label><TextField id="signup-name" name="displayName" autoComplete="name" maxLength={80} required autoFocus /></div>
+          <div className="grid gap-2"><Label htmlFor="signup-email">Email</Label><TextField id="signup-email" name="email" type="email" autoComplete="email" placeholder="you@example.org" required /></div>
+          <div className="grid gap-2"><Label htmlFor="signup-password">Password</Label><TextField id="signup-password" name="password" type="password" autoComplete="new-password" minLength={12} required /><p className="text-muted-foreground m-0 text-xs">At least 12 characters.</p></div>
+          <div className="grid gap-2"><Label htmlFor="signup-confirm">Confirm password</Label><TextField id="signup-confirm" name="confirm" type="password" autoComplete="new-password" required /></div>
+          {error && <Alert variant="destructive" role="alert"><AlertDescription>{error}</AlertDescription></Alert>}
+          <Button type="submit" variant="brand" size="lg" className="w-full" disabled={busy}>{busy ? 'Creating account…' : 'Create account'}</Button>
+        </form>
+      ) : (
       <form
         aria-label="Sign in"
         className="grid w-full max-w-sm gap-4 rounded-xl border bg-card p-8 shadow-sm"
@@ -91,7 +134,7 @@ export function Login({ onLogin, theme, notice }: LoginProps) {
       >
         <div className="grid gap-1.5">
           <h1 className="m-0 text-xl font-semibold tracking-tight">Welcome back</h1>
-          <p className="text-muted-foreground m-0 text-sm">Use the account your administrator gave you.</p>
+          <p className="text-muted-foreground m-0 text-sm">Sign in to print and release your documents.</p>
         </div>
         {notice && (
           <div role="status" className="flex items-center gap-2.5 rounded-md bg-brand/10 px-3 py-2.5 text-sm text-foreground">
@@ -131,7 +174,16 @@ export function Login({ onLogin, theme, notice }: LoginProps) {
           {busy ? 'Signing in…' : 'Sign in'}
         </Button>
       </form>
-      <p className="text-muted-foreground m-0 text-sm">Forgot your password? Ask your administrator.</p>
+      )}
+      {signupMode !== 'NONE' ? (
+        <p className="text-muted-foreground m-0 text-sm">
+          {creating ? 'Already have an account? ' : 'New here? '}
+          <button type="button" className="font-medium text-foreground underline-offset-4 hover:underline" onClick={() => { setCreating(!creating); setError('') }}>{creating ? 'Sign in' : 'Create an account'}</button>
+        </p>
+      ) : <p className="text-muted-foreground m-0 text-sm">Forgot your password? Ask your administrator.</p>}
+      {onBack && (
+        <button type="button" className="text-muted-foreground text-sm underline-offset-4 hover:underline" onClick={onBack}>Back to printing</button>
+      )}
       {import.meta.env.DEV && (
         <a href="#preview" className="text-muted-foreground text-xs underline-offset-4 hover:underline">
           Open dashboard preview

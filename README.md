@@ -44,7 +44,18 @@ Edit `.env` and replace both placeholder passwords. Start the application:
 docker compose up -d --build
 ```
 
-Open [http://localhost:8080](http://localhost:8080). If the user table is empty, complete **Getting started** in the small setup window (first account is administrator). You can skip that by setting a real `PRINTLE_BOOTSTRAP_ADMIN_PASSWORD` (12+ characters, not a placeholder) before the first start.
+Open [http://localhost:8080](http://localhost:8080). If there are no accounts yet, create the administrator account. You can skip that by setting a real `PRINTLE_BOOTSTRAP_ADMIN_PASSWORD` (12+ characters, not a placeholder) before the first start.
+
+After the administrator signs in for the first time, a setup wizard walks through:
+
+1. **How printLe is used.** *At home* prints documents as soon as they are uploaded, with no page limits. *Custom* lets you choose whether documents are held until released and set a monthly page limit per person.
+2. **Adding a printer.** printLe searches the local network for printers. You can also paste a printer link (`ipp://`, `ipps://`, `http://` or `https://`).
+3. **A test page** to confirm the printer works.
+4. **Who can sign up:** only people on a list of email addresses, anyone with the sign-up link (`/#signup`), or no one.
+
+Everything in the wizard can be changed later in **Manage → Settings**. Choosing *Set up later* skips it.
+
+Printer search uses Bonjour (mDNS), which does not cross Docker's default bridge network. Run the server with `network_mode: host` if you want printers to be found automatically; otherwise paste the printer's link.
 
 The bootstrap administrator is created only when the user table is empty. Changing its environment variables later does not change the existing account.
 
@@ -89,10 +100,11 @@ npm run build
 
 ## Fake Printer
 
-Administrators can open **Manage → Fake Printer** to run a mock IPP printer inside
-the backend. Enable it, copy its IPP address, then use **Printers → Add IPP printer**
-to register it. The address uses the backend's loopback interface, so it also works
-when the backend runs in Docker. No additional container or physical printer is
+The Fake Printer is a mock IPP printer inside the backend for development and testing.
+It is off unless the server starts with `PRINTLE_FAKE_PRINTER=true`; the development
+Compose file (`compose.dev.yaml`) turns it on. Administrators can then open
+**Manage → Fake Printer**. Enable it, copy its IPP address, then use **Printers → Add IPP printer**
+to register it. No additional container or physical printer is
 required.
 
 Upload a PDF in **Print queue** and release it to that printer. Return to
@@ -121,13 +133,66 @@ Compose stores PostgreSQL data and uploaded PDFs in named volumes. Uploaded file
 
 Back up the database and job files together. See [`docs/backup-and-restore.md`](docs/backup-and-restore.md).
 
+## Simple mode
+
+Set `PRINTLE_SIMPLE_MODE=true` to work like the original printLe: anyone who opens
+the page can upload a PDF and print it straight away, without an account.
+
+- Documents go to the default printer chosen in Settings → Printing and sign-up.
+  Without one, they wait until an admin picks one.
+- Everyone printing this way shares a built-in **Guest** account with no page limit.
+  Each browser only sees its own documents. Guest shows up in Users & Reports, and
+  suspending it turns guest printing off without a restart.
+- Guests can only upload, print and manage their own documents. Admins still sign in
+  (the **Sign in** button) to add printers and change settings, and people who sign
+  in keep the normal workflow.
+- Anyone who can reach the page can print, so only use it on a network you trust,
+  such as your home network or a tailnet.
+
+## Remote access with Tailscale
+
+Tailscale lets people print from outside your home or office without exposing
+printLe to the internet. printLe still has to run on the same network as the
+printer; Tailscale only connects people to printLe. Everyone who prints needs
+Tailscale and access to this machine on your tailnet.
+
+**With HTTPS (recommended).** Keep printLe on this machine only and let Tailscale
+add a certificate. In `.env`:
+
+```sh
+PRINTLE_PORT=127.0.0.1:8080
+PRINTLE_SECURE_COOKIES=true
+PRINTLE_PROXY_ON_HOST=true
+```
+
+Then run `docker compose up -d` and `tailscale serve --bg 8080`. Open
+`https://<machine>.<tailnet>.ts.net`, using the name `tailscale serve` prints. Turn on HTTPS
+certificates in the Tailscale admin console first if it asks.
+
+**Without HTTPS.** Publish printLe on the Tailscale address only, for example
+`PRINTLE_PORT=100.x.y.z:8080`, and open `http://<machine>:8080`. Tailscale
+already encrypts the traffic. Leave `PRINTLE_SECURE_COOKIES=false`, or sign-in won't work
+over plain HTTP.
+
+Open printLe through the Tailscale address before copying the sign-up link in
+Settings, because the link uses the address you opened it with.
+
+`PRINTLE_PROXY_ON_HOST=true` is needed for any proxy running on the same machine
+(`tailscale serve`, Caddy, nginx). Without it, every request seems to come from
+the Docker gateway, and everyone shares one login limit. With it, the web
+container trusts `X-Forwarded-For` from the Docker gateway only. Your proxy must
+replace that header with the real client address rather than pass on what the
+browser sent; `tailscale serve` and Caddy do this by default. Leave it off when
+nothing sits in front of printLe. `tailscale funnel` makes printLe public on the
+internet; treat that like any production deployment.
+
 ## Security notes
 
 - Do not expose the development configuration to the internet.
 - Put production deployments behind HTTPS and set `PRINTLE_SECURE_COOKIES=true`.
 - Replace every placeholder secret in `.env`.
 - The web service is the only published container. PostgreSQL and the API stay on an internal Compose network.
-- There is no public registration endpoint.
+- Sign-up is off unless an admin allows listed emails or anyone with the link (Settings → Printing and sign-up).
 
 Login limits use the socket peer address unless `PRINTLE_TRUSTED_PROXIES` names
 trusted proxy IPs or hostnames (comma-separated). Compose trusts only the `web`
@@ -140,11 +205,11 @@ The project license is still undecided. Do not accept outside contributions unti
 
 ### IPP printers
 
-In Printers, choose Add IPP printer and enter the printer's `ipp://` or `ipps://`
-endpoint. The printer must accept PDF documents. The backend connects directly;
+In Printers, choose Add printer and enter the printer's `ipp://`, `ipps://`,
+`http://` or `https://` link. The printer must accept PDF documents. The backend connects directly;
 CUPS, USB passthrough, and the Python print-node are no longer part of the stack.
-Plain `http://` and `https://` URLs are rejected, as are loopback, link-local, and
-cloud-metadata hosts. Credentials in the URL are rejected too.
+`http://` and `https://` links are sent as `ipp://` and `ipps://`. Loopback,
+link-local, and cloud-metadata hosts are rejected. Credentials in the URL are rejected too.
 DNS answers are checked when a connection opens, including every IPv4 and IPv6
 destination. The connection uses those checked addresses and preserves the
 original hostname for TLS certificate verification.

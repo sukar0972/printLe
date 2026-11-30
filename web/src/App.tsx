@@ -3,10 +3,11 @@ import * as ToastPrimitive from '@radix-ui/react-toast'
 import { FormEvent, useCallback, type KeyboardEvent, useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { ColumnDef, PaginationState, RowSelectionState, SortingState } from '@tanstack/react-table'
 import { useTable } from '@tanstack/react-table'
-import { Activity, BookOpen, Check, Copy, Download, FileText, Layers, LogOut, Monitor, Moon, MoreHorizontal, Palette, Printer as PrinterIcon, Settings2, Shield, Sun, X } from 'lucide-react'
-import { AclRule, api, CurrentUser, Diagnostics, Group, InstanceSettings, Job, ManagedUser, onSessionExpired, Printer, Quota, Report, ReportJob } from './api'
+import { Activity, BookOpen, Check, Copy, Download, FileText, Layers, MoreHorizontal, Palette, Printer as PrinterIcon, Shield, X } from 'lucide-react'
+import { AclRule, api, CurrentUser, type Workflow, Diagnostics, Group, InstanceSettings, Job, ManagedUser, onSessionExpired, Printer, Quota, Report, ReportJob } from './api'
 import { AppShell } from './components/app-shell'
 import { FakePrinter } from './components/fake-printer'
+import { SetupWizard } from './components/setup-wizard'
 import { AppSidebarBody, SidebarNavGroup } from './components/app-sidebar'
 import { DataTable, TablePagination } from './components/data-table'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -22,6 +23,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Login } from './components/login'
+import { ThemeToggle } from './components/login/theme-toggle'
 import { PrintleLogo, PrintleMark } from './components/logo'
 import { PageSelect } from './components/page-select'
 import { AddGroupFlow, AddUserFlow, type NewGroup, type NewUser } from './components/admin-flows'
@@ -39,7 +41,6 @@ import { MetricStripSkeleton, Skeleton, TableRowsSkeleton } from '@/components/u
 import { PageActiveContext, usePageActive } from '@/hooks/page-active'
 import { accessiblePage, parsePage, type Page } from '@/lib/navigation'
 
-type SettingsSection = 'general' | 'policy' | 'diagnostics'
 type Theme = 'light' | 'dark' | 'system'
 type PreviewVariant = 'shadcn'
 
@@ -67,14 +68,17 @@ export default function App() {
   const preview = usePreview()
   const [user, setUser] = useState<CurrentUser | null>()
   const [sessionNotice, setSessionNotice] = useState('')
+  const [signingIn, setSigningIn] = useState(false)
   const [quota, setQuota] = useState<Quota | undefined>(preview.on ? previewQuota : undefined)
   const [selectedPage, setPage] = useState<Page>(() => storedPage(preview.on))
-  const page = user ? accessiblePage(selectedPage, user.role) : selectedPage
-  const [settingsOpen, setSettingsOpen] = useState(false)
-  const [settingsSection, setSettingsSection] = useState<SettingsSection>('general')
+  const page = user ? accessiblePage(selectedPage === 'fake-printer' && !user.fakePrinter && !preview.on ? 'queue' : selectedPage, user.role) : selectedPage
   const theme = useTheme()
   const sidebar = useSidebar()
-  useEffect(() => onSessionExpired(() => { setUser(null); setSessionNotice('Your session ended. Sign in again.') }), [])
+  useEffect(() => onSessionExpired(() => {
+    // In simple mode an ended session falls back to printing as a guest.
+    const ended = () => { setUser(null); setSessionNotice('Your session ended. Sign in again.') }
+    api.me().then(account => account.guest ? setUser(account) : ended()).catch(ended)
+  }), [])
   useEffect(() => {
     document.documentElement.dataset.layout = preview.variant
     return () => { delete document.documentElement.dataset.layout }
@@ -90,7 +94,10 @@ export default function App() {
     localStorage.setItem('printle-page', page)
   }, [page, user, preview.on])
   if (user === undefined) return <BootSkeleton />
-  if (!user) return <Login onLogin={() => api.me().then(account => { setUser(account); setSessionNotice('') })} theme={theme} notice={sessionNotice} />
+  const signedIn = () => api.me().then(account => { setUser(account); setSessionNotice(''); setSigningIn(false) })
+  if (!user || (user.guest && signingIn)) return <Login onLogin={signedIn} theme={theme} notice={sessionNotice} onBack={user?.guest ? () => setSigningIn(false) : undefined} />
+  if (user.guest) return <GuestPrinting theme={theme} onSignIn={() => setSigningIn(true)} />
+  if (user.setupRequired && !preview.on) return <SetupWizard onDone={() => { setUser({ ...user, setupRequired: false }); setPage('queue') }} />
   const sidebarGroups: SidebarNavGroup[] = [
     {
       label: 'Workspace',
@@ -105,9 +112,10 @@ export default function App() {
           items: [
             ...((user.role === 'ADMIN' || preview.on) ? [
               { page: 'printers' as const, title: 'Printers', icon: 'printer' as const },
-              { page: 'fake-printer' as const, title: 'Fake Printer', icon: 'printer' as const },
             ] : []),
+            ...((user.fakePrinter || preview.on) ? [{ page: 'fake-printer' as const, title: 'Fake Printer', icon: 'printer' as const }] : []),
             { page: 'users-reports' as const, title: 'Users & Reports', icon: 'users' as const },
+            ...((user.role === 'ADMIN' || preview.on) ? [{ page: 'settings' as const, title: 'Settings', icon: 'settings' as const }] : []),
           ],
         } satisfies SidebarNavGroup]
       : []),
@@ -123,8 +131,8 @@ export default function App() {
         user={user}
         quota={quota}
         onProfile={() => setPage('profile')}
-        onSettings={() => { setSettingsSection('general'); setSettingsOpen(true) }}
-        onSignOut={() => preview.on ? (location.hash = '') : api.logout().then(() => { setSessionNotice(''); setUser(null) })}
+        theme={theme}
+        onSignOut={() => preview.on ? (location.hash = '') : api.logout().then(() => { setSessionNotice(''); return api.me().then(setUser) }).catch(() => setUser(null))}
         renderIcon={(name) => <NavIcon name={name} />}
         brandMark={<PrintleMark className="logo-mark" />}
       />}
@@ -137,9 +145,9 @@ export default function App() {
           <KeepAlive page="queue" current={page}><Queue preview={preview.on} organized variant={preview.variant} /></KeepAlive>
           <KeepAlive page="profile" current={page}><Profile user={user} preview={preview.on} /></KeepAlive>
           {(user.role === 'ADMIN' || preview.on) && <KeepAlive page="printers" current={page}><PrinterAdmin preview={preview.on} /></KeepAlive>}
-          {(user.role === 'ADMIN' || preview.on) && <KeepAlive page="fake-printer" current={page}><FakePrinter preview={preview.on} onPrinters={() => setPage('printers')} /></KeepAlive>}
+          {(user.fakePrinter || preview.on) && <KeepAlive page="fake-printer" current={page}><FakePrinter preview={preview.on} onPrinters={() => setPage('printers')} /></KeepAlive>}
           {(user.role === 'ADMIN' || user.role === 'MANAGER' || preview.on) && <KeepAlive page="users-reports" current={page}><UsersReports preview={preview.on} /></KeepAlive>}
-          {settingsOpen && <SettingsMenu user={user} preview={preview.on} theme={theme} section={settingsSection} onSection={setSettingsSection} onClose={() => setSettingsOpen(false)} onSignOut={() => preview.on ? (location.hash = '') : api.logout().then(() => { setSessionNotice(''); setUser(null) })} />}
+          {(user.role === 'ADMIN' || preview.on) && <KeepAlive page="settings" current={page}><SettingsPage user={user} preview={preview.on} /></KeepAlive>}
     </AppShell>
 }
 
@@ -198,6 +206,20 @@ type QueueModel = {
   release: (id: string) => void
   retry: (id: string) => void
   flip: (id: string) => void
+}
+
+/** Simple mode: print straight away without signing in, like the original printLe. */
+function GuestPrinting({ theme, onSignIn }: { theme: ReturnType<typeof useTheme>; onSignIn: () => void }) {
+  return <div className="min-h-svh bg-background">
+    <header className="flex items-center justify-between gap-3 border-b px-4 py-3">
+      <span className="flex items-center gap-2 font-semibold"><PrintleMark className="logo-mark" />printLe</span>
+      <span className="flex items-center gap-2">
+        <ThemeToggle theme={theme} />
+        <Button variant="outline" size="sm" onClick={onSignIn}>Sign in</Button>
+      </span>
+    </header>
+    <Queue preview={false} organized />
+  </div>
 }
 
 function Queue({ preview, organized = false, variant = 'shadcn' }: { preview: boolean; organized?: boolean; variant?: PreviewVariant }) {
@@ -836,7 +858,7 @@ function PrinterAdmin({ preview }: { preview: boolean }) {
             {busy ? 'Refreshing…' : 'Refresh printers'}
           </Button>
           <Button size="sm" onClick={() => { setIppError(''); setAddingIpp(true) }}>
-            Add IPP printer
+            Add printer
           </Button>
         </div>
       </div>
@@ -868,13 +890,13 @@ function PrinterAdmin({ preview }: { preview: boolean }) {
       )}
     </div>
 
-    {addingIpp && <AppDialog label="Add IPP printer" onClose={() => { if (!connectingIpp) setAddingIpp(false) }}>
-      <DialogHeader layout="split"><DialogTitle>Add IPP printer</DialogTitle><Button size="sm" type="button" variant="outline" disabled={connectingIpp} onClick={() => setAddingIpp(false)}>Close</Button></DialogHeader>
-      <p>Connect to a printer that accepts PDFs over IPP. One-sided, hardware duplex, and manual flip printing are supported.</p>
+    {addingIpp && <AppDialog label="Add printer" onClose={() => { if (!connectingIpp) setAddingIpp(false) }}>
+      <DialogHeader layout="split"><DialogTitle>Add printer</DialogTitle><Button size="sm" type="button" variant="outline" disabled={connectingIpp} onClick={() => setAddingIpp(false)}>Close</Button></DialogHeader>
+      <p>Connect a network printer that accepts PDFs.</p>
       <Form onSubmit={addIpp}>
         <Field>Name<Input name="name" required maxLength={120} placeholder="Office printer" /></Field>
-        <Field>Printer URL<Input name="uri" required maxLength={1024} placeholder="ipp://192.168.1.50/ipp/print" /></Field>
-        <p className="muted">Use ipp:// or ipps://. Secure connections require a trusted certificate. Printers requiring a login are not supported yet.</p>
+        <Field>Printer link<Input name="uri" required maxLength={1024} placeholder="ipp://192.168.1.50/ipp/print" /></Field>
+        <p className="muted">Supports ipp://, ipps://, http:// and https://. Printers that need a password aren't supported yet.</p>
         {ippError && <p className="error" role="alert">{ippError}</p>}
         <DialogFooter><Button type="submit" disabled={connectingIpp}>{connectingIpp ? 'Checking printer…' : 'Check and add printer'}</Button></DialogFooter>
       </Form>
@@ -1494,57 +1516,76 @@ function filterReportJobs(jobs: ReportJob[], range: string) {
 
 const previewSettings: InstanceSettings = { defaultMonthlyPageQuota: 200, quotaTimezone: 'UTC', heldJobTtlHours: 24, completedRetentionHours: 720, failedRetentionHours: 168, maxCopies: 100, maxPagesPerJob: 1000, colorPrintingAllowed: true, updatedAt: new Date().toISOString() }
 
-function SettingsMenu({ user, preview, theme, section, onSection, onClose, onSignOut }: { user: CurrentUser; preview: boolean; theme: ReturnType<typeof useTheme>; section: SettingsSection; onSection: (section: SettingsSection) => void; onClose: () => void; onSignOut: () => void }) {
-  const admin = user.role === 'ADMIN'
-  const items: { id: SettingsSection; label: string; icon: ReactNode }[] = [
-    { id: 'general', label: 'General', icon: <Settings2 className="size-4" /> },
-    ...(admin ? [
-      { id: 'policy' as const, label: 'Print policy', icon: <Shield className="size-4" /> },
-      { id: 'diagnostics' as const, label: 'Diagnostics', icon: <Activity className="size-4" /> },
-    ] : []),
-  ]
-  return <AppDialog variant="settings" label="Settings" onClose={onClose}>
-    <div className="settings-menu-nav">
-      <DialogTitle>Settings</DialogTitle>
-      <nav aria-label="Settings sections">
-        {items.map(item => (
-          <Button key={item.id} variant="ghost" className="justify-start" aria-current={section === item.id ? 'page' : undefined} onClick={() => onSection(item.id)}>
-            {item.icon}
-            {item.label}
-          </Button>
-        ))}
-      </nav>
-      <Button variant="ghost" className="mt-auto justify-start" onClick={onSignOut}>
-        <LogOut className="size-4" />
-        Sign out
-      </Button>
-    </div>
-    <div className="settings-menu-pane">
-      <header>
-        <h2>{items.find(item => item.id === section)?.label}</h2>
-        <Button variant="ghost" size="icon-sm" aria-label="Close settings" onClick={onClose}><X className="size-4" /></Button>
-      </header>
-      {section === 'general' && <SettingsGeneral theme={theme} />}
-      {section === 'policy' && admin && <SettingsPolicy user={user} preview={preview} />}
-      {section === 'diagnostics' && admin && <SettingsDiagnostics user={user} preview={preview} />}
-    </div>
-  </AppDialog>
+function SettingsPage({ user, preview }: { user: CurrentUser; preview: boolean }) {
+  return (
+    <main className="page grid gap-6">
+      <div>
+        <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
+        <p className="text-muted-foreground mt-1 text-sm">Print rules for everyone, and the health of this server.</p>
+      </div>
+      <SettingsWorkflow preview={preview} />
+      <SettingsPolicy user={user} preview={preview} />
+      <section className="grid gap-3" aria-labelledby="system-status-heading">
+        <h2 id="system-status-heading" className="text-base font-semibold">System status</h2>
+        <SettingsDiagnostics user={user} preview={preview} />
+      </section>
+    </main>
+  )
 }
 
-function SettingsGeneral({ theme }: { theme: ReturnType<typeof useTheme> }) {
-  return <section className="settings-panel" aria-label="Appearance">
-    <h3>Appearance</h3>
-    <div className="settings-row">
-      <span>Mode</span>
-      <div className="flex gap-1 rounded-md bg-muted p-1" role="group" aria-label="Theme">
-        {(['light', 'dark', 'system'] as const).map(value => (
-          <Button key={value} variant={theme.value === value ? 'default' : 'ghost'} size="icon-sm" aria-pressed={theme.value === value} aria-label={value === 'light' ? 'Light' : value === 'dark' ? 'Dark' : 'System'} onClick={() => theme.set(value)}>
-            {value === 'light' ? <Sun className="size-4" /> : value === 'dark' ? <Moon className="size-4" /> : <Monitor className="size-4" />}
-          </Button>
-        ))}
-      </div>
-    </div>
-  </section>
+function SettingsWorkflow({ preview }: { preview: boolean }) {
+  const [printers, setPrinters] = useState<Printer[]>([])
+  const [value, setValue] = useState<Workflow>({ holdJobs: true, quotaEnabled: true, signupMode: 'NONE', allowedEmails: [], defaultPrinterId: null })
+  const [emails, setEmails] = useState('')
+  const [notice, setNotice] = useState(''); const [error, setError] = useState('')
+  useEffect(() => {
+    if (preview) return
+    Promise.all([api.settings(), api.printers()]).then(([settings, list]) => {
+      setPrinters(list)
+      setValue({ holdJobs: settings.holdJobs ?? true, quotaEnabled: settings.quotaEnabled ?? true, signupMode: settings.signupMode ?? 'NONE', allowedEmails: settings.allowedEmails ?? [], defaultPrinterId: settings.defaultPrinterId ?? null })
+      setEmails((settings.allowedEmails ?? []).join('\n'))
+    }).catch(e => setError(message(e)))
+  }, [preview])
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const body = { ...value, allowedEmails: value.signupMode === 'LIST' ? emails.split(/[\s,;]+/).filter(Boolean) : [] }
+    try { if (!preview) await api.updateWorkflow(body); setNotice('Printing and sign-up settings saved.'); setError('') } catch (e) { setNotice(''); setError(message(e)) }
+  }
+  const set = (patch: Partial<Workflow>) => { setValue(current => ({ ...current, ...patch })); setNotice('') }
+  return <Card>
+    <CardHeader>
+      <CardTitle asChild><h2 className="text-base font-semibold">Printing and sign-up</h2></CardTitle>
+      <CardDescription>How documents reach the printer, whether page limits apply, and who can make an account.</CardDescription>
+    </CardHeader>
+    <CardContent>
+      <Form onSubmit={save}>
+        <div className="grid gap-5">
+          <label className="flex cursor-pointer items-start gap-3">
+            <input type="checkbox" className="accent-brand mt-1 size-4" checked={value.holdJobs} onChange={event => set({ holdJobs: event.target.checked })} />
+            <span className="grid gap-0.5"><span className="text-sm font-medium">Hold documents until released</span><span className="text-muted-foreground text-sm">{value.holdJobs ? 'Documents wait in the queue until the person taps Print.' : 'Documents print on the printer below as soon as they are uploaded.'}</span></span>
+          </label>
+          {!value.holdJobs && <Field>Print straight to<Select aria-label="Print straight to" value={value.defaultPrinterId ?? ''} onValueChange={id => set({ defaultPrinterId: id || null })} placeholder="Choose a printer" options={printers.map(item => ({ value: item.id, label: item.name }))} /></Field>}
+          <label className="flex cursor-pointer items-start gap-3">
+            <input type="checkbox" className="accent-brand mt-1 size-4" checked={value.quotaEnabled} onChange={event => set({ quotaEnabled: event.target.checked })} />
+            <span className="grid gap-0.5"><span className="text-sm font-medium">Monthly page limits</span><span className="text-muted-foreground text-sm">{value.quotaEnabled ? 'People are limited to the default below, or their own or group allowance.' : 'Everyone can print as much as they like.'}</span></span>
+          </label>
+          <fieldset className="m-0 grid gap-2 border-0 p-0">
+            <legend className="mb-1 text-sm font-medium">Who can sign up</legend>
+            {([['LIST', 'Only people on the list'], ['OPEN', 'Anyone with the link'], ['NONE', 'No one. Admins add people.']] as const).map(([mode, label]) => (
+              <label key={mode} className="flex cursor-pointer items-center gap-3 text-sm">
+                <input type="radio" name="signup-mode" className="accent-brand size-4" checked={value.signupMode === mode} onChange={() => set({ signupMode: mode })} />{label}
+              </label>
+            ))}
+          </fieldset>
+          {value.signupMode === 'LIST' && <Field>Allowed email addresses<textarea className="border-input bg-background min-h-24 rounded-md border px-3 py-2 text-sm" aria-label="Allowed email addresses" value={emails} onChange={event => { setEmails(event.target.value); setNotice('') }} placeholder={'alex@example.com\njordan@example.com'} /></Field>}
+          {value.signupMode !== 'NONE' && <p className="text-muted-foreground m-0 text-sm">Sign-up link: <code className="bg-muted rounded px-1.5 py-0.5">{location.origin}/#signup</code></p>}
+          {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
+          {notice && <Alert variant="success"><AlertDescription>{notice}</AlertDescription></Alert>}
+          <div><Button type="submit">Save</Button></div>
+        </div>
+      </Form>
+    </CardContent>
+  </Card>
 }
 
 function SettingsDiagnostics({ user, preview }: { user: CurrentUser; preview: boolean }) {
@@ -1710,7 +1751,7 @@ function NavIcon({ name }: { name: 'queue' | 'profile' | 'printer' | 'users' | '
   if (name === 'settings') return <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-2.83 2.83-.06-.06a1.7 1.7 0 0 0-1.88-.34 1.7 1.7 0 0 0-1 1.55V21h-4v-.08a1.7 1.7 0 0 0-1-1.55 1.7 1.7 0 0 0-1.88.34l-.06.06-2.83-2.83.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3v-4h.08a1.7 1.7 0 0 0 1.55-1 1.7 1.7 0 0 0-.34-1.88l-.06-.06 2.83-2.83.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.55V3h4v.08a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.88-.34l.06-.06 2.83 2.83-.06.06A1.7 1.7 0 0 0 19.4 9a1.7 1.7 0 0 0 1.55 1H21v4h-.08a1.7 1.7 0 0 0-1.52 1z"/></svg>
   return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>
 }
-function pageTitle(page: Page) { return ({ queue: 'Print queue', profile: 'My profile', printers: 'Printers', 'fake-printer': 'Fake Printer', 'users-reports': 'Users & Reports' })[page] }
+function pageTitle(page: Page) { return ({ queue: 'Print queue', profile: 'My profile', printers: 'Printers', 'fake-printer': 'Fake Printer', 'users-reports': 'Users & Reports', settings: 'Settings' })[page] }
 function initials(name: string) { return name.split(/\s+/).slice(0, 2).map(part => part[0]).join('').toUpperCase() }
 function message(error: unknown) { return error instanceof Error ? error.message : 'Something went wrong' }
 function money(value: number) { return new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD', minimumFractionDigits: 2 }).format(value) }

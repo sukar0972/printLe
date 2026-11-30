@@ -10,6 +10,7 @@ import org.springframework.web.server.ResponseStatusException;
 import java.io.IOException;
 
 @RestController
+@org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(prefix = "printle", name = "fake-printer", havingValue = "true")
 public class FakePrinterController {
     private final FakePrinterService printer;
     public FakePrinterController(FakePrinterService printer) { this.printer = printer; }

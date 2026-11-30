@@ -8,4 +8,6 @@ export interface LoginProps {
   onLogin: () => Promise<void>
   theme: ThemeController
   notice?: string
+  /** Shown in simple mode, where people can print without signing in. */
+  onBack?: () => void
 }

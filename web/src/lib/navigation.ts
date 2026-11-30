@@ -1,6 +1,6 @@
 import type { CurrentUser } from '@/api'
 
-export const pages = ['queue', 'profile', 'printers', 'fake-printer', 'users-reports'] as const
+export const pages = ['queue', 'profile', 'printers', 'fake-printer', 'users-reports', 'settings'] as const
 export type Page = typeof pages[number]
 
 export function parsePage(value: string | null): Page {

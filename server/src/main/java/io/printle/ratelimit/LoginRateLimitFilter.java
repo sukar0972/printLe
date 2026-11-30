@@ -26,7 +26,7 @@ public class LoginRateLimitFilter extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
             throws ServletException, IOException {
-        if ("POST".equalsIgnoreCase(request.getMethod()) && "/api/auth/login".equals(request.getRequestURI())) {
+        if ("POST".equalsIgnoreCase(request.getMethod()) && ("/api/auth/login".equals(request.getRequestURI()) || "/api/auth/signup".equals(request.getRequestURI()))) {
             String ip = addresses.resolve(request);
             String email = request.getParameter("email");
             var result = rateLimitService.tryLogin(ip, email);
