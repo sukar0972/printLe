@@ -46,10 +46,15 @@ class FakePrinterIntegrationTest {
     }
 
     @Test void normalPrintleWorkflowDiscoversDeliversPollsAndCompletes() throws Exception {
-        String printerId = JsonPath.read(mvc.perform(post("/api/printers/ipp").with(csrf()).contentType(MediaType.APPLICATION_JSON)
-            .content("{\"name\":\"Fake Printer\",\"uri\":\"" + endpoint() + "\"}"))
-            .andExpect(status().isCreated()).andExpect(jsonPath("$.duplexCapable").value(true))
-            .andReturn().getResponse().getContentAsString(), "$.id");
+        // Test classes share one database, so another class may already have registered this fake printer.
+        var list = mvc.perform(get("/api/printers")).andReturn().getResponse().getContentAsString();
+        java.util.List<String> ids = JsonPath.read(list, "$[?(@.ippUri == '" + endpoint() + "')].id");
+        String printerId = ids.isEmpty()
+            ? JsonPath.read(mvc.perform(post("/api/printers/ipp").with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"name\":\"Fake Printer\",\"uri\":\"" + endpoint() + "\"}"))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString(), "$.id")
+            : ids.get(0);
+        mvc.perform(get("/api/printers")).andExpect(jsonPath("$[?(@.id == '%s')].duplexCapable".formatted(printerId)).value(true));
         byte[] pdf = pdf();
         String jobId = JsonPath.read(mvc.perform(multipart("/api/jobs").file(new MockMultipartFile("file", "fake-test.pdf", "application/pdf", pdf))
             .param("copies", "2").param("colorMode", "COLOR").param("duplexMode", "TWO_SIDED_LONG_EDGE").with(csrf()))
