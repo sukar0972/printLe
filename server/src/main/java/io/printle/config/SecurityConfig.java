@@ -42,6 +42,8 @@ public class SecurityConfig {
     @Bean UserDetailsService userDetailsService(AppUserRepository users) {
         return username -> users.findByEmailIgnoreCase(username)
             .filter(user -> user.getStatus() == UserStatus.ACTIVE)
+            // Nobody signs in to the Guest account with a password, even if such a row was made before the address was reserved.
+            .filter(user -> !io.printle.guest.GuestAccess.isGuest(user.getEmail()))
             .map(user -> User.withUsername(user.getEmail()).password(user.getPasswordHash()).roles(user.getRole().name()).build())
             .orElseThrow(() -> new org.springframework.security.core.userdetails.UsernameNotFoundException("Invalid credentials"));
     }

@@ -75,7 +75,7 @@ function SettingsWorkflow({ preview }: { preview: boolean }) {
               </label>
             ))}
           </fieldset>
-          {value.signupMode === 'LIST' && <Field>Allowed email addresses<textarea className="border-input bg-background min-h-24 rounded-md border px-3 py-2 text-sm" aria-label="Allowed email addresses" value={emails} onChange={event => { setEmails(event.target.value); setNotice('') }} placeholder={'alex@example.com\njordan@example.com'} /></Field>}
+          {value.signupMode === 'LIST' && <Field>Allowed email addresses<textarea className="border-input bg-background min-h-24 rounded-md border px-3 py-2 text-sm" aria-label="Allowed email addresses" value={emails} onChange={event => { setEmails(event.target.value); setNotice('') }} placeholder={'alex@example.com\njordan@example.com'} /><span className="text-muted-foreground text-xs">Email addresses aren't checked: whoever signs up first with a listed address gets that account.</span></Field>}
           {value.signupMode !== 'NONE' && <p className="text-muted-foreground m-0 text-sm">Sign-up link: <code className="bg-muted rounded px-1.5 py-0.5">{location.origin}/#signup</code></p>}
           {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
           {notice && <Alert variant="success"><AlertDescription>{notice}</AlertDescription></Alert>}

@@ -258,7 +258,7 @@ export function PageSelect({ options: printOptions }: { options?: ReactNode } = 
               items[(next + items.length) % items.length]?.focus()
             }}>
               {options.map(item => (
-                <button key={item.id} type="button" role="option" aria-selected={item.id === kind} autoFocus={item.id === kind} onClick={() => { setKind(item.id); setMenuOpen(false) }}>
+                <button key={item.id} type="button" role="option" aria-selected={item.id === kind} autoFocus={item.id === kind} onClick={() => { setKind(item.id); setMenuOpen(false); filterRef.current?.focus() }}>
                   {item.label}
                 </button>
               ))}

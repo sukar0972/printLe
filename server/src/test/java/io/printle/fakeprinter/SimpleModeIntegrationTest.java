@@ -105,6 +105,18 @@ class SimpleModeIntegrationTest {
     org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping mappings;
 
     /** Every endpoint either rejects guests or is on the guest list, so new endpoints start closed. */
+    @Test void theGuestAddressIsReservedAndCannotSignIn() throws Exception {
+        mvc.perform(get("/api/auth/me")).andExpect(status().isOk());
+        mvc.perform(post("/api/admin/users").with(ADMIN).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"email\":\"Guest@Printle.local\",\"displayName\":\"Sneaky\",\"role\":\"USER\",\"password\":\"a-long-password-1\"}"))
+            .andExpect(status().isBadRequest());
+        mvc.perform(post("/api/auth/signup").with(csrf()).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"email\":\"guest@printle.local\",\"displayName\":\"Sneaky\",\"password\":\"a-long-password-1\"}"))
+            .andExpect(status().isBadRequest());
+        mvc.perform(post("/api/auth/login").with(csrf()).param("email", "guest@printle.local").param("password", "anything-at-all-1"))
+            .andExpect(status().isUnauthorized());
+    }
+
     @Test void everyEndpointIsClosedToGuestsUnlessListed() throws Exception {
         var checked = new java.util.ArrayList<String>();
         for (var info : mappings.getHandlerMethods().keySet()) {

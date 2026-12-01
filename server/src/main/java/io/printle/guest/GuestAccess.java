@@ -32,7 +32,8 @@ public class GuestAccess {
 
     public boolean enabled() { return enabled; }
 
-    public static boolean isGuest(String email) { return EMAIL.equalsIgnoreCase(email); }
+    public static boolean isGuest(String email) { return email != null && EMAIL.equalsIgnoreCase(email.trim()); }
+    public static final String RESERVED_MESSAGE = "This email address is reserved for printLe's Guest account";
 
     /** The Guest account, created on first use. Empty when simple mode is off, before an admin exists, or when an admin suspended it. */
     public Optional<AppUser> account() {
@@ -40,14 +41,19 @@ public class GuestAccess {
         var existing = users.findByEmailIgnoreCase(EMAIL);
         if (existing.isPresent()) return existing.filter(user -> user.getStatus() == UserStatus.ACTIVE);
         if (users.count() == 0) return Optional.empty();
-        return Optional.of(transactions.execute(status -> users.findByEmailIgnoreCase(EMAIL).orElseGet(() -> {
+        try { return Optional.of(create()); }
+        catch (org.springframework.dao.DataIntegrityViolationException raced) { return users.findByEmailIgnoreCase(EMAIL).filter(user -> user.getStatus() == UserStatus.ACTIVE); }
+    }
+
+    private AppUser create() {
+        return transactions.execute(status -> users.findByEmailIgnoreCase(EMAIL).orElseGet(() -> {
             var bytes = new byte[32]; new SecureRandom().nextBytes(bytes);
             // Nobody knows this password, so the Guest account can never be signed in to.
             var guest = users.save(new AppUser(EMAIL, "Guest", passwords.encode(Base64.getEncoder().encodeToString(bytes)),
                 Role.USER, UserStatus.ACTIVE, null, true, false));
             groups.findByName("Everyone").ifPresent(everyone -> everyone.addMember(guest));
             return guest;
-        })));
+        }));
     }
 
     /** Guests print straight away: to the default printer if one is set. */

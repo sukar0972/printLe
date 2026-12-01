@@ -46,8 +46,9 @@ public class JobController {
         if ((!policy.isHoldJobs() || GuestAccess.isGuest(auth.getName())) && policy.getDefaultPrinterId() != null) {
             try { return JobView.from(service.release(auth.getName(), job.getId(), policy.getDefaultPrinterId())); }
             catch (org.springframework.web.server.ResponseStatusException printFailed) {
-                // Leave it held so the person can release it themselves once the printer is back.
+                // Report the job as it now stands: still held, or SUBMISSION_UNKNOWN if the printer may have it already.
                 org.slf4j.LoggerFactory.getLogger(JobController.class).warn("Automatic print of {} failed: {}", job.getId(), printFailed.getReason());
+                return JobView.from(service.find(job.getId()));
             }
         }
         return JobView.from(job);
@@ -64,9 +65,11 @@ public class JobController {
     // Everyone printing without signing in shares the Guest account, so each browser only sees its own documents.
     @SuppressWarnings("unchecked")
     private static java.util.Set<UUID> guestJobs(jakarta.servlet.http.HttpSession session) {
-        var jobs = (java.util.Set<UUID>) session.getAttribute("guestJobs");
-        if (jobs == null) { jobs = java.util.concurrent.ConcurrentHashMap.newKeySet(); session.setAttribute("guestJobs", jobs); }
-        return jobs;
+        synchronized (org.springframework.web.util.WebUtils.getSessionMutex(session)) {
+            var jobs = (java.util.Set<UUID>) session.getAttribute("guestJobs");
+            if (jobs == null) { jobs = java.util.concurrent.ConcurrentHashMap.newKeySet(); session.setAttribute("guestJobs", jobs); }
+            return jobs;
+        }
     }
     private static boolean visible(Authentication auth, jakarta.servlet.http.HttpSession session, UUID id) {
         return !GuestAccess.isGuest(auth.getName()) || guestJobs(session).contains(id);

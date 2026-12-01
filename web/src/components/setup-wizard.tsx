@@ -281,7 +281,7 @@ export function SetupWizard({ preview = false, onDone }: { preview?: boolean; on
       </div>
       {signup === 'LIST' && <div className="grid gap-2">
         <Label htmlFor="wizard-allowed">Allowed email addresses</Label>
-        <p className="text-muted-foreground m-0 text-xs">One per line, or separated by commas.</p>
+        <p className="text-muted-foreground m-0 text-xs">One per line, or separated by commas. Email addresses aren't checked: whoever signs up first with a listed address gets that account.</p>
         <textarea id="wizard-allowed" className="border-input bg-background min-h-24 rounded-md border px-3 py-2 text-sm" placeholder={'alex@example.com\njordan@example.com'} value={allowed} onChange={event => setAllowed(event.target.value)} />
       </div>}
       {signup !== 'NONE' && <div className="grid gap-2 rounded-lg border border-border p-3.5">

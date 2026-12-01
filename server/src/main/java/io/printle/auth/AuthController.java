@@ -49,6 +49,7 @@ public class AuthController {
     public void signup(@Valid @RequestBody SetupRequest request) {
         var policy = settings.current();
         String email = request.email().trim();
+        if (io.printle.guest.GuestAccess.isGuest(email)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, io.printle.guest.GuestAccess.RESERVED_MESSAGE);
         if (policy.getSignupMode() == io.printle.config.SignupMode.NONE)
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Sign-up is turned off. Ask your administrator for an account.");
         if (!policy.allowsSignup(email))
@@ -67,6 +68,7 @@ public class AuthController {
         // database lock through commit so concurrent setup requests cannot both win.
         var everyone = groups.findByNameForUpdate("Everyone").orElseThrow();
         if (users.count() > 0) throw new ResponseStatusException(HttpStatus.CONFLICT, "An administrator already exists");
+        if (io.printle.guest.GuestAccess.isGuest(request.email())) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, io.printle.guest.GuestAccess.RESERVED_MESSAGE);
         var admin = users.save(new AppUser(request.email(), request.displayName(), passwords.encode(request.password()), Role.ADMIN));
         everyone.addMember(admin);
         audit.record(admin, "SETUP_ADMIN", "USER", admin.getId().toString(), "First-run administrator");

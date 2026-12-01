@@ -93,7 +93,7 @@ export function Queue({ preview, organized = false, guest = false }: { preview: 
   async function upload(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); if (preview) return
     setBusy(true); setError(''); setLoadError(''); const element = event.currentTarget; const form = new FormData(element)
-    try { await api.upload(form); element.reset(); setNotice('PDF added to the held queue.'); await load() }
+    try { const job = await api.upload(form); element.reset(); setNotice(uploadNotice(job.status)); await load() }
     catch (e) { setError(message(e)) } finally { setBusy(false) }
   }
   async function cancel(id: string) {
@@ -316,3 +316,10 @@ function QueueDate({ value }: { value: string }) {
 }
 
 function Mark() { return <svg className="mark" viewBox="0 0 40 40" aria-hidden="true"><path d="M10 16V6h20v10M11 29H7a3 3 0 0 1-3-3v-8a3 3 0 0 1 3-3h26a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-4"/><path d="M10 24h20v11H10z"/><circle cx="30" cy="20" r="1.5"/></svg> }
+
+/** Say what actually happened to an upload: automatic printing can succeed, fail, or leave the outcome unknown. */
+function uploadNotice(status: string) {
+  if (status === 'HELD') return 'PDF added to the held queue.'
+  if (status === 'SUBMISSION_UNKNOWN') return "The printer may have received this PDF. Check the printer before printing it again."
+  return 'PDF sent to the printer.'
+}

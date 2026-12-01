@@ -82,6 +82,8 @@ public class UserImportService {
                         errors.add("Invalid email format");
                     } else if (email.length() > 255) {
                         errors.add("Email must not exceed 255 characters");
+                    } else if (io.printle.guest.GuestAccess.isGuest(email)) {
+                        errors.add(io.printle.guest.GuestAccess.RESERVED_MESSAGE);
                     } else if (!seenEmails.add(email)) {
                         errors.add("Duplicate email in CSV file: " + email);
                     } else if (users.findByEmailIgnoreCase(email).isPresent()) {
