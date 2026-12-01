@@ -24,6 +24,10 @@ public class BootstrapData implements ApplicationRunner {
             log.info("No users yet. Complete Getting started in the web UI, or set PRINTLE_BOOTSTRAP_ADMIN_PASSWORD.");
             return;
         }
+        if (io.printle.guest.GuestAccess.isGuest(properties.bootstrapAdminEmail())) {
+            log.error("PRINTLE_BOOTSTRAP_ADMIN_EMAIL can't be {}: that address is reserved for the Guest account. No administrator was created.", properties.bootstrapAdminEmail());
+            return;
+        }
         var everyone = groups.findByName("Everyone").orElseThrow();
         var admin = users.save(new AppUser(properties.bootstrapAdminEmail(), "Administrator",
             passwords.encode(properties.bootstrapAdminPassword()), Role.ADMIN));

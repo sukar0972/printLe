@@ -28,8 +28,10 @@ public class DirectIppClient {
             String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase();
             // Printers often show their address as http(s)://; that is IPP (or IPPS) over the same connection.
             if ((scheme.equals("http") || scheme.equals("https")) && uri.getRawAuthority() != null) {
+                // Keep the web scheme's implicit port; ipp(s):// alone would mean port 631.
+                String authority = uri.getPort() == -1 ? uri.getRawAuthority() + (scheme.equals("https") ? ":443" : ":80") : uri.getRawAuthority();
                 scheme = scheme.equals("https") ? "ipps" : "ipp";
-                uri = URI.create(scheme + "://" + uri.getRawAuthority()
+                uri = URI.create(scheme + "://" + authority
                     + (uri.getRawPath() == null || uri.getRawPath().isEmpty() ? "/ipp/print" : uri.getRawPath())
                     + (uri.getRawQuery() == null ? "" : "?" + uri.getRawQuery()) + (uri.getRawFragment() == null ? "" : "#" + uri.getRawFragment()));
             }

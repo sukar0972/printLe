@@ -19,8 +19,17 @@ public class AppUser {
     @Column(name = "updated_at", nullable = false) private Instant updatedAt;
     @Column(name = "password_change_required", nullable = false) private boolean passwordChangeRequired;
     @Column(name = "last_signed_in_at") private Instant lastSignedInAt;
+    /** The Guest account simple mode created; an ordinary account at the reserved address is never used as Guest. */
+    @Column(name = "system_guest", nullable = false) private boolean systemGuest;
 
     protected AppUser() {}
+
+    public static AppUser systemGuest(String email, String passwordHash) {
+        var guest = new AppUser(email, "Guest", passwordHash, Role.USER, UserStatus.ACTIVE, null, true, false);
+        guest.systemGuest = true;
+        return guest;
+    }
+    public boolean isSystemGuest() { return systemGuest; }
 
     public AppUser(String email, String displayName, String passwordHash, Role role) {
         this(email, displayName, passwordHash, role, UserStatus.ACTIVE, null, false, false);

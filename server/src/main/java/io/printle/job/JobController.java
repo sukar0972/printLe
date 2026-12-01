@@ -35,19 +35,20 @@ public class JobController {
                           @RequestParam(defaultValue = "ONE_SIDED") DuplexMode duplexMode,
                           @RequestParam(defaultValue = "") String pages) {
         // Simple mode has no upload limit, like the original printLe.
-        var limit = GuestAccess.isGuest(auth.getName()) ? RateLimitService.RateLimitResult.ok() : rateLimitService.tryUpload(auth.getName());
+        var limit = GuestAccess.isGuest(auth) ? RateLimitService.RateLimitResult.ok() : rateLimitService.tryUpload(auth.getName());
         if (!limit.allowed()) {
             throw new RateLimitExceededException("Too many upload requests. Please try again later.", limit.retryAfterSeconds());
         }
         var job = service.create(auth.getName(), file, copies, colorMode, duplexMode, pages);
-        if (GuestAccess.isGuest(auth.getName())) guestJobs(session).add(job.getId());
+        if (GuestAccess.isGuest(auth)) guestJobs(session).add(job.getId());
         // With holding turned off, and always for guests, documents go straight to the default printer.
         var policy = settings.current();
-        if ((!policy.isHoldJobs() || GuestAccess.isGuest(auth.getName())) && policy.getDefaultPrinterId() != null) {
+        if ((!policy.isHoldJobs() || GuestAccess.isGuest(auth)) && policy.getDefaultPrinterId() != null) {
             try { return JobView.from(service.release(auth.getName(), job.getId(), policy.getDefaultPrinterId())); }
             catch (org.springframework.web.server.ResponseStatusException printFailed) {
-                // Leave it held so the person can release it themselves once the printer is back.
+                // Report the job as it now stands: still held, or SUBMISSION_UNKNOWN if the printer may have it already.
                 org.slf4j.LoggerFactory.getLogger(JobController.class).warn("Automatic print of {} failed: {}", job.getId(), printFailed.getReason());
+                return JobView.from(service.find(job.getId()));
             }
         }
         return JobView.from(job);
@@ -64,12 +65,14 @@ public class JobController {
     // Everyone printing without signing in shares the Guest account, so each browser only sees its own documents.
     @SuppressWarnings("unchecked")
     private static java.util.Set<UUID> guestJobs(jakarta.servlet.http.HttpSession session) {
-        var jobs = (java.util.Set<UUID>) session.getAttribute("guestJobs");
-        if (jobs == null) { jobs = java.util.concurrent.ConcurrentHashMap.newKeySet(); session.setAttribute("guestJobs", jobs); }
-        return jobs;
+        synchronized (org.springframework.web.util.WebUtils.getSessionMutex(session)) {
+            var jobs = (java.util.Set<UUID>) session.getAttribute("guestJobs");
+            if (jobs == null) { jobs = java.util.concurrent.ConcurrentHashMap.newKeySet(); session.setAttribute("guestJobs", jobs); }
+            return jobs;
+        }
     }
     private static boolean visible(Authentication auth, jakarta.servlet.http.HttpSession session, UUID id) {
-        return !GuestAccess.isGuest(auth.getName()) || guestJobs(session).contains(id);
+        return !GuestAccess.isGuest(auth) || guestJobs(session).contains(id);
     }
     private static void requireVisible(Authentication auth, jakarta.servlet.http.HttpSession session, UUID id) {
         if (!visible(auth, session, id)) throw new org.springframework.web.server.ResponseStatusException(HttpStatus.NOT_FOUND, "Job not found");

@@ -105,6 +105,42 @@ class SimpleModeIntegrationTest {
     org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping mappings;
 
     /** Every endpoint either rejects guests or is on the guest list, so new endpoints start closed. */
+    @Test void theGuestAddressIsReservedAndCannotSignIn() throws Exception {
+        mvc.perform(get("/api/auth/me")).andExpect(status().isOk());
+        mvc.perform(post("/api/admin/users").with(ADMIN).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"email\":\"Guest@Printle.local\",\"displayName\":\"Sneaky\",\"role\":\"USER\",\"password\":\"a-long-password-1\"}"))
+            .andExpect(status().isBadRequest());
+        mvc.perform(post("/api/auth/signup").with(csrf()).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"email\":\"guest@printle.local\",\"displayName\":\"Sneaky\",\"password\":\"a-long-password-1\"}"))
+            .andExpect(status().isBadRequest());
+        mvc.perform(post("/api/auth/login").with(csrf()).param("email", "guest@printle.local").param("password", "anything-at-all-1"))
+            .andExpect(status().isUnauthorized());
+    }
+
+    @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
+    @Autowired org.springframework.security.crypto.password.PasswordEncoder passwords;
+
+    /** An ordinary account at the reserved address (from before it was reserved) is never used as Guest. */
+    @Test void anOrdinaryAccountAtTheGuestAddressIsNotAdopted() throws Exception {
+        mvc.perform(get("/api/auth/me")).andExpect(jsonPath("$.guest").value(true));
+        jdbc.update("update app_user set system_guest = false where email = 'guest@printle.local'");
+        String hash = passwords.encode("legacy-password-1");
+        String oldHash = jdbc.queryForObject("select password_hash from app_user where email = 'guest@printle.local'", String.class);
+        jdbc.update("update app_user set password_hash = ? where email = 'guest@printle.local'", hash);
+        try {
+            mvc.perform(get("/api/auth/me")).andExpect(status().isUnauthorized());
+            // An ordinary account there (say, an admin from before the address was reserved) still signs in normally, not as Guest.
+            var login = mvc.perform(post("/api/auth/login").with(csrf()).param("email", "guest@printle.local").param("password", "legacy-password-1"))
+                .andExpect(status().isOk()).andReturn();
+            var session = (org.springframework.mock.web.MockHttpSession) login.getRequest().getSession(false);
+            mvc.perform(get("/api/auth/me").session(session)).andExpect(jsonPath("$.guest").value(false));
+        } finally {
+            jdbc.update("update app_user set password_hash = ? where email = 'guest@printle.local'", oldHash);
+            jdbc.update("update app_user set system_guest = true where email = 'guest@printle.local'");
+        }
+        mvc.perform(get("/api/auth/me")).andExpect(jsonPath("$.guest").value(true));
+    }
+
     @Test void everyEndpointIsClosedToGuestsUnlessListed() throws Exception {
         var checked = new java.util.ArrayList<String>();
         for (var info : mappings.getHandlerMethods().keySet()) {

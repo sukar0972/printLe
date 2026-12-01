@@ -118,6 +118,13 @@ public class JobService {
     }
 
     @Transactional(readOnly = true)
+    public PrintJob find(UUID id) {
+        var job = jobs.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        if (job.getPrinter() != null) job.getPrinter().getName();
+        return job;
+    }
+
+    @Transactional(readOnly = true)
     public List<PrintJob> list(String email) {
         var owner = users.findByEmailIgnoreCase(email).orElseThrow();
         return jobs.findAllByOwnerIdOrderByCreatedAtDesc(owner.getId());

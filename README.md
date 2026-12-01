@@ -144,6 +144,10 @@ the page can upload a PDF and print it straight away, without an account.
   Each browser only sees its own documents. Guest shows up in Users & Reports, and
   suspending it turns guest printing off without a restart. Guest can't be given a
   password or another role.
+- The address `guest@printle.local` is reserved for Guest. If an older install of this
+  branch already has an account there, printLe treats it as an ordinary account and
+  leaves simple mode off (the server log says so). Change that account's email in
+  Users & Reports and printLe creates a fresh Guest; give it any printer access again.
 - Guests can only upload, print and manage their own documents. Admins still sign in
   (the **Sign in** button) to add printers and change settings, and people who sign
   in keep the normal workflow.

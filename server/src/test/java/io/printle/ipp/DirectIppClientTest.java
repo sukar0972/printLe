@@ -14,7 +14,8 @@ class DirectIppClientTest {
         assertEquals("ipp://192.168.1.50/ipp/print", DirectIppClient.validateUri("ipp://192.168.1.50/ipp/print"));
         assertEquals("ipps://printer.example/ipp/print", DirectIppClient.validateUri("ipps://printer.example/ipp/print"));
         assertEquals("ipp://192.168.1.50:631/ipp/print", DirectIppClient.validateUri("http://192.168.1.50:631/ipp/print"));
-        assertEquals("ipps://printer.example/ipp/print", DirectIppClient.validateUri("https://printer.example"));
+        assertEquals("ipps://printer.example:443/ipp/print", DirectIppClient.validateUri("https://printer.example"));
+        assertEquals("ipp://printer.example:80/ipp/print", DirectIppClient.validateUri("http://printer.example/ipp/print"));
     }
 
     @Test

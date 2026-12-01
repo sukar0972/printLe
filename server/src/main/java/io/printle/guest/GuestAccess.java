@@ -32,22 +32,44 @@ public class GuestAccess {
 
     public boolean enabled() { return enabled; }
 
-    public static boolean isGuest(String email) { return EMAIL.equalsIgnoreCase(email); }
+    /** Only the account printLe made for simple mode, and only while an admin hasn't suspended it. */
+    private static final java.util.concurrent.atomic.AtomicBoolean WARNED = new java.util.concurrent.atomic.AtomicBoolean();
+    private static boolean usable(AppUser user) {
+        if (!user.isSystemGuest()) {
+            if (!WARNED.getAndSet(true)) org.slf4j.LoggerFactory.getLogger(GuestAccess.class).warn("Simple mode is off: {} belongs to an ordinary account. An admin can change that account's email in Users & Reports to use simple mode.", EMAIL);
+            return false;
+        }
+        return user.getStatus() == UserStatus.ACTIVE;
+    }
+
+    /** Authority on the per-request Guest authentication, so a signed-in account is never mistaken for Guest. */
+    public static final String AUTHORITY = "GUEST";
+    public static boolean isGuest(org.springframework.security.core.Authentication auth) {
+        return auth != null && auth.getAuthorities().stream().anyMatch(a -> AUTHORITY.equals(a.getAuthority()));
+    }
+
+    /** Whether an address is the reserved Guest address, which no new or renamed account may use. */
+    public static boolean isGuest(String email) { return email != null && EMAIL.equalsIgnoreCase(email.trim()); }
+    public static final String RESERVED_MESSAGE = "This email address is reserved for printLe's Guest account";
 
     /** The Guest account, created on first use. Empty when simple mode is off, before an admin exists, or when an admin suspended it. */
     public Optional<AppUser> account() {
         if (!enabled) return Optional.empty();
         var existing = users.findByEmailIgnoreCase(EMAIL);
-        if (existing.isPresent()) return existing.filter(user -> user.getStatus() == UserStatus.ACTIVE);
+        if (existing.isPresent()) return existing.filter(GuestAccess::usable);
         if (users.count() == 0) return Optional.empty();
-        return Optional.of(transactions.execute(status -> users.findByEmailIgnoreCase(EMAIL).orElseGet(() -> {
+        try { return Optional.of(create()).filter(GuestAccess::usable); }
+        catch (org.springframework.dao.DataIntegrityViolationException raced) { return users.findByEmailIgnoreCase(EMAIL).filter(GuestAccess::usable); }
+    }
+
+    private AppUser create() {
+        return transactions.execute(status -> users.findByEmailIgnoreCase(EMAIL).orElseGet(() -> {
             var bytes = new byte[32]; new SecureRandom().nextBytes(bytes);
             // Nobody knows this password, so the Guest account can never be signed in to.
-            var guest = users.save(new AppUser(EMAIL, "Guest", passwords.encode(Base64.getEncoder().encodeToString(bytes)),
-                Role.USER, UserStatus.ACTIVE, null, true, false));
+            var guest = users.save(AppUser.systemGuest(EMAIL, passwords.encode(Base64.getEncoder().encodeToString(bytes))));
             groups.findByName("Everyone").ifPresent(everyone -> everyone.addMember(guest));
             return guest;
-        })));
+        }));
     }
 
     /** Guests print straight away: to the default printer if one is set. */
