@@ -48,4 +48,19 @@ class PostgresMigrationIntegrationTest {
             jdbc.execute("drop schema if exists " + schema + " cascade");
         }
     }
+
+    /** V12 never marks an existing row as the system Guest, whatever it looks like. */
+    @Test void existingAccountsAtTheGuestAddressStayOrdinary() {
+        var jdbc = new JdbcTemplate(dataSource);
+        String schema = "guest_" + UUID.randomUUID().toString().replace("-", "");
+        try {
+            Flyway.configure().dataSource(dataSource).schemas(schema).defaultSchema(schema).target("11").load().migrate();
+            jdbc.update("insert into " + schema + ".app_user (id,email,display_name,password_hash,role,status,quota_exempt,password_change_required,created_at,updated_at) "
+                + "values (?, 'guest@printle.local', 'Guest', 'someone-knows-this', 'USER', 'ACTIVE', true, false, now(), now())", UUID.randomUUID());
+            Flyway.configure().dataSource(dataSource).schemas(schema).defaultSchema(schema).load().migrate();
+            assertEquals(0, jdbc.queryForObject("select count(*) from " + schema + ".app_user where system_guest", Integer.class));
+        } finally {
+            jdbc.execute("drop schema if exists " + schema + " cascade");
+        }
+    }
 }
