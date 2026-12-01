@@ -79,7 +79,7 @@ public class AuthController {
         var user = users.findByEmailIgnoreCase(authentication.getName()).orElseThrow();
         return new UserView(user.getId().toString(), user.getEmail(), user.getDisplayName(), user.getRole().name(), user.isPasswordChangeRequired(), fakePrinter && user.getRole() == Role.ADMIN,
             user.getRole() == Role.ADMIN && !settings.current().isSetupCompleted(),
-            io.printle.guest.GuestAccess.isGuest(user.getEmail()));
+            io.printle.guest.GuestAccess.isGuest(authentication));
     }
     @PostMapping("/password") @ResponseStatus(HttpStatus.NO_CONTENT) @Transactional
     public void changePassword(Authentication authentication, HttpServletRequest http, @Valid @RequestBody PasswordChange request) {

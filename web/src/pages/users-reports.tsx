@@ -56,7 +56,7 @@ function UsersSection({ preview, tab }: { preview: boolean; tab: UsersReportsTab
     const failed = results.find(result => result.status === 'rejected')
     setOpen(false); await load()
     // Keep any refresh error too, so the admin knows the list itself may be out of date.
-    if (failed) setError(current => [`${body.displayName} was created, but adding them to a group failed: ${message(failed.reason)}`, current].filter(Boolean).join(' '))
+    if (failed) setError(current => joinErrors(`${body.displayName} was created, but adding them to a group failed: ${message(failed.reason)}`, current))
   }
   async function createGroup(body: NewGroup, memberIds: string[]) {
     if (preview) {
@@ -67,7 +67,7 @@ function UsersSection({ preview, tab }: { preview: boolean; tab: UsersReportsTab
     const results = await Promise.allSettled(memberIds.map(userId => api.addGroupMember(created.id, userId)))
     const failed = results.filter(result => result.status === 'rejected').length
     setGroupOpen(false); await load()
-    if (failed) setError(current => [`${body.name} was created, but ${failed} of ${memberIds.length} members couldn't be added. Add them again from the group.`, current].filter(Boolean).join(' '))
+    if (failed) setError(current => joinErrors(`${body.name} was created, but ${failed} of ${memberIds.length} members couldn't be added. Add them again from the group.`, current))
   }
   async function setMembership(group: Group, userId: string, member: boolean) {
     const user = users.find(item => item.id === userId)
@@ -575,4 +575,11 @@ function filterReportJobs(jobs: ReportJob[], range: string) {
     const days = range === '7' ? 7 : 30
     return now.getTime() - completed.getTime() <= days * 86400000
   })
+}
+
+/** Show a new error with any existing one, without repeating a detail both share (such as the same network error). */
+function joinErrors(next: string, current: string) {
+  if (!current || next.includes(current)) return next
+  if (current.includes(next)) return current
+  return `${next} ${current}`
 }

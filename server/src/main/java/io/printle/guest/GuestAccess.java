@@ -36,12 +36,19 @@ public class GuestAccess {
     private static final java.util.concurrent.atomic.AtomicBoolean WARNED = new java.util.concurrent.atomic.AtomicBoolean();
     private static boolean usable(AppUser user) {
         if (!user.isSystemGuest()) {
-            if (!WARNED.getAndSet(true)) org.slf4j.LoggerFactory.getLogger(GuestAccess.class).warn("Simple mode is off: {} belongs to an ordinary account. Rename or delete it to use simple mode.", EMAIL);
+            if (!WARNED.getAndSet(true)) org.slf4j.LoggerFactory.getLogger(GuestAccess.class).warn("Simple mode is off: {} belongs to an ordinary account. An admin can change that account's email in Users & Reports to use simple mode.", EMAIL);
             return false;
         }
         return user.getStatus() == UserStatus.ACTIVE;
     }
 
+    /** Authority on the per-request Guest authentication, so a signed-in account is never mistaken for Guest. */
+    public static final String AUTHORITY = "GUEST";
+    public static boolean isGuest(org.springframework.security.core.Authentication auth) {
+        return auth != null && auth.getAuthorities().stream().anyMatch(a -> AUTHORITY.equals(a.getAuthority()));
+    }
+
+    /** Whether an address is the reserved Guest address, which no new or renamed account may use. */
     public static boolean isGuest(String email) { return email != null && EMAIL.equalsIgnoreCase(email.trim()); }
     public static final String RESERVED_MESSAGE = "This email address is reserved for printLe's Guest account";
 
