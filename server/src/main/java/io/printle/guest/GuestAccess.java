@@ -58,7 +58,7 @@ public class GuestAccess {
         var existing = users.findByEmailIgnoreCase(EMAIL);
         if (existing.isPresent()) return existing.filter(GuestAccess::usable);
         if (users.count() == 0) return Optional.empty();
-        try { return Optional.of(create()); }
+        try { return Optional.of(create()).filter(GuestAccess::usable); }
         catch (org.springframework.dao.DataIntegrityViolationException raced) { return users.findByEmailIgnoreCase(EMAIL).filter(GuestAccess::usable); }
     }
 
