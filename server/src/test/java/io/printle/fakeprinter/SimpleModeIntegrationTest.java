@@ -117,6 +117,20 @@ class SimpleModeIntegrationTest {
             .andExpect(status().isUnauthorized());
     }
 
+    @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
+
+    /** An ordinary account at the reserved address (from before it was reserved) is never used as Guest. */
+    @Test void anOrdinaryAccountAtTheGuestAddressIsNotAdopted() throws Exception {
+        mvc.perform(get("/api/auth/me")).andExpect(jsonPath("$.guest").value(true));
+        jdbc.update("update app_user set system_guest = false where email = 'guest@printle.local'");
+        try {
+            mvc.perform(get("/api/auth/me")).andExpect(status().isUnauthorized());
+        } finally {
+            jdbc.update("update app_user set system_guest = true where email = 'guest@printle.local'");
+        }
+        mvc.perform(get("/api/auth/me")).andExpect(jsonPath("$.guest").value(true));
+    }
+
     @Test void everyEndpointIsClosedToGuestsUnlessListed() throws Exception {
         var checked = new java.util.ArrayList<String>();
         for (var info : mappings.getHandlerMethods().keySet()) {

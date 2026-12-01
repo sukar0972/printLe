@@ -321,5 +321,6 @@ function Mark() { return <svg className="mark" viewBox="0 0 40 40" aria-hidden="
 function uploadNotice(status: string) {
   if (status === 'HELD') return 'PDF added to the held queue.'
   if (status === 'SUBMISSION_UNKNOWN') return "The printer may have received this PDF. Check the printer before printing it again."
+  if (status === 'ABORTED' || status === 'CANCELED') return "The printer couldn't print this PDF. See its status in the queue."
   return 'PDF sent to the printer.'
 }

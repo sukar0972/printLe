@@ -32,6 +32,16 @@ public class GuestAccess {
 
     public boolean enabled() { return enabled; }
 
+    /** Only the account printLe made for simple mode, and only while an admin hasn't suspended it. */
+    private static final java.util.concurrent.atomic.AtomicBoolean WARNED = new java.util.concurrent.atomic.AtomicBoolean();
+    private static boolean usable(AppUser user) {
+        if (!user.isSystemGuest()) {
+            if (!WARNED.getAndSet(true)) org.slf4j.LoggerFactory.getLogger(GuestAccess.class).warn("Simple mode is off: {} belongs to an ordinary account. Rename or delete it to use simple mode.", EMAIL);
+            return false;
+        }
+        return user.getStatus() == UserStatus.ACTIVE;
+    }
+
     public static boolean isGuest(String email) { return email != null && EMAIL.equalsIgnoreCase(email.trim()); }
     public static final String RESERVED_MESSAGE = "This email address is reserved for printLe's Guest account";
 
@@ -39,18 +49,17 @@ public class GuestAccess {
     public Optional<AppUser> account() {
         if (!enabled) return Optional.empty();
         var existing = users.findByEmailIgnoreCase(EMAIL);
-        if (existing.isPresent()) return existing.filter(user -> user.getStatus() == UserStatus.ACTIVE);
+        if (existing.isPresent()) return existing.filter(GuestAccess::usable);
         if (users.count() == 0) return Optional.empty();
         try { return Optional.of(create()); }
-        catch (org.springframework.dao.DataIntegrityViolationException raced) { return users.findByEmailIgnoreCase(EMAIL).filter(user -> user.getStatus() == UserStatus.ACTIVE); }
+        catch (org.springframework.dao.DataIntegrityViolationException raced) { return users.findByEmailIgnoreCase(EMAIL).filter(GuestAccess::usable); }
     }
 
     private AppUser create() {
         return transactions.execute(status -> users.findByEmailIgnoreCase(EMAIL).orElseGet(() -> {
             var bytes = new byte[32]; new SecureRandom().nextBytes(bytes);
             // Nobody knows this password, so the Guest account can never be signed in to.
-            var guest = users.save(new AppUser(EMAIL, "Guest", passwords.encode(Base64.getEncoder().encodeToString(bytes)),
-                Role.USER, UserStatus.ACTIVE, null, true, false));
+            var guest = users.save(AppUser.systemGuest(EMAIL, passwords.encode(Base64.getEncoder().encodeToString(bytes))));
             groups.findByName("Everyone").ifPresent(everyone -> everyone.addMember(guest));
             return guest;
         }));

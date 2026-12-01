@@ -55,7 +55,8 @@ function UsersSection({ preview, tab }: { preview: boolean; tab: UsersReportsTab
     const results = await Promise.allSettled(groupIds.map(groupId => api.addGroupMember(groupId, created.id)))
     const failed = results.find(result => result.status === 'rejected')
     setOpen(false); await load()
-    if (failed) setError(`${body.displayName} was created, but adding them to a group failed: ${message(failed.reason)}`)
+    // Keep any refresh error too, so the admin knows the list itself may be out of date.
+    if (failed) setError(current => [`${body.displayName} was created, but adding them to a group failed: ${message(failed.reason)}`, current].filter(Boolean).join(' '))
   }
   async function createGroup(body: NewGroup, memberIds: string[]) {
     if (preview) {
@@ -66,7 +67,7 @@ function UsersSection({ preview, tab }: { preview: boolean; tab: UsersReportsTab
     const results = await Promise.allSettled(memberIds.map(userId => api.addGroupMember(created.id, userId)))
     const failed = results.filter(result => result.status === 'rejected').length
     setGroupOpen(false); await load()
-    if (failed) setError(`${body.name} was created, but ${failed} of ${memberIds.length} members couldn't be added. Add them again from the group.`)
+    if (failed) setError(current => [`${body.name} was created, but ${failed} of ${memberIds.length} members couldn't be added. Add them again from the group.`, current].filter(Boolean).join(' '))
   }
   async function setMembership(group: Group, userId: string, member: boolean) {
     const user = users.find(item => item.id === userId)
