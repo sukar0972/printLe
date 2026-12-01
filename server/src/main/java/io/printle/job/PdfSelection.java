@@ -33,14 +33,17 @@ public final class PdfSelection {
         }
     }
 
-    /** Writes the selected pages of {@code source} to {@code target} (a copy when no range is given) and returns the page count. */
+    /** Writes the selected pages of {@code source} to {@code target} (the file itself is moved there when no range is given) and returns the page count. */
     public static int select(java.nio.file.Path source, String range, java.nio.file.Path target) throws IOException {
         if (range != null && range.length() > 1000) throw invalid("Page selection is too long");
+        if (range == null || range.isBlank()) {
+            // Move rather than copy once PDFBox has closed the file, so the upload never needs two copies on disk.
+            int pages;
+            try (var document = Loader.loadPDF(source.toFile())) { pages = document.getNumberOfPages(); }
+            try { java.nio.file.Files.move(source, target); } catch (IOException e) { throw new WriteFailure(e); }
+            return pages;
+        }
         try (var document = Loader.loadPDF(source.toFile())) {
-            if (range == null || range.isBlank()) {
-                try { java.nio.file.Files.copy(source, target); } catch (IOException e) { throw new WriteFailure(e); }
-                return document.getNumberOfPages();
-            }
             try (var selected = new PDDocument()) {
                 for (int index : indices(range, document.getNumberOfPages())) copyPage(selected, document.getPage(index));
                 try { selected.save(target.toFile()); } catch (IOException e) { throw new WriteFailure(e); }
