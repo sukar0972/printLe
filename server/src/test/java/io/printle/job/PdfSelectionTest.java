@@ -119,4 +119,15 @@ class PdfSelectionTest {
     private int imageColor(PDDocument document, int page) throws Exception {
         return new PDFRenderer(document).renderImage(page).getRGB(40, 160) & 0xffffff;
     }
+    @Test void reportsStorageFailuresSeparatelyFromBadPdfs(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
+        var source = dir.resolve("in.pdf");
+        java.nio.file.Files.write(source, pdf());
+        var unwritable = dir.resolve("missing-folder").resolve("out.pdf");
+        assertThrows(PdfSelection.WriteFailure.class, () -> PdfSelection.select(source, null, unwritable));
+        assertThrows(PdfSelection.WriteFailure.class, () -> PdfSelection.select(source, "1-2", unwritable));
+        var bad = dir.resolve("bad.pdf");
+        java.nio.file.Files.writeString(bad, "%PDF-1.7 not really a pdf");
+        var error = assertThrows(java.io.IOException.class, () -> PdfSelection.select(bad, null, dir.resolve("out.pdf")));
+        assertFalse(error instanceof PdfSelection.WriteFailure);
+    }
 }

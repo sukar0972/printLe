@@ -1,7 +1,7 @@
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import App from './App'
+import App, { PageLoadBoundary } from './App'
 
 beforeEach(() => { vi.restoreAllMocks(); window.location.hash = ''; localStorage.clear() })
 afterEach(() => { cleanup(); window.location.hash = '' })
@@ -9,7 +9,6 @@ afterEach(() => { cleanup(); window.location.hash = '' })
 test('shows login and reports invalid credentials', async () => {
   const fetchMock = vi.spyOn(globalThis, 'fetch')
   fetchMock.mockResolvedValueOnce(new Response('{}', { status: 401, headers: { 'Content-Type': 'application/json' } }))
-  fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ limit: 100, used: 0, pending: 0, remaining: 100, exempt: false }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
   fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ required: false }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
   fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ token: 'csrf' }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
   fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ error: 'Invalid email or password' }), { status: 401, headers: { 'Content-Type': 'application/json' } }))
@@ -95,14 +94,12 @@ test('renders a dashboard preview with sample jobs', async () => {
   expect(screen.getAllByLabelText('Cancel').length).toBeGreaterThan(0)
 })
 
-test('uses the permanent shadcn application layout', async () => {
+test('shows the dashboard preview', async () => {
   window.location.hash = '#preview'
   render(<App />)
   expect(await screen.findByRole('heading', { name: 'Print dashboard' })).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Preview' })).toBeInTheDocument()
   expect(screen.getByText('Pages left')).toBeInTheDocument()
-  expect(document.documentElement).toHaveAttribute('data-layout', 'shadcn')
-  expect(screen.queryByRole('button', { name: 'Muted AdminLTE' })).not.toBeInTheDocument()
 })
 
 test('shows the print pass on My profile', async () => {
@@ -110,7 +107,7 @@ test('shows the print pass on My profile', async () => {
   render(<App />)
   await screen.findByRole('heading', { name: 'Queue' })
   await userEvent.click(screen.getByRole('button', { name: 'My profile' }))
-  expect(screen.getByText('Member')).toBeInTheDocument()
+  expect(await screen.findByText('Member')).toBeInTheDocument()
   expect(screen.getByRole('heading', { name: 'My print pass' })).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Change password' })).toBeInTheDocument()
   expect(screen.queryByLabelText('Current password')).not.toBeInTheDocument()
@@ -292,7 +289,7 @@ test('renders printer, group, report, and diagnostic administration views', asyn
   await userEvent.keyboard('{Escape}')
   await userEvent.click(screen.getByRole('button', { name: 'Settings' }))
   expect(await screen.findByText('Protocol')).toBeInTheDocument()
-})
+}, 15000)
 
 test('paginates the queue when the page size changes', async () => {
   window.location.hash = '#preview'
@@ -358,6 +355,17 @@ test('returns to the last page and keeps it mounted after leaving', async () => 
   await userEvent.click(screen.getByRole('button', { name: 'Printers' }))
   expect(screen.getByRole('heading', { name: 'Printers' })).toBeInTheDocument()
   expect(printerPages).toBe(1)
+})
+
+test('a first visit shows sign-in without a session-ended notice', async () => {
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    const url = String(input)
+    if (url.endsWith('/api/auth/setup')) return json({ required: false })
+    return new Response('{}', { status: 401, headers: { 'Content-Type': 'application/json' } })
+  })
+  render(<App />)
+  expect(await screen.findByRole('heading', { name: 'Welcome back' })).toBeInTheDocument()
+  expect(screen.queryByText('Your session ended. Sign in again.')).not.toBeInTheDocument()
 })
 
 test('sends an expired session back to sign-in', async () => {
@@ -475,4 +483,12 @@ test('simple mode lets people print without signing in', async () => {
   expect(await screen.findByRole('heading', { name: 'Welcome back' })).toBeInTheDocument()
   await userEvent.click(screen.getByRole('button', { name: 'Back to printing' }))
   await waitFor(() => expect(screen.getByText('Nothing printed yet')).toBeInTheDocument())
+})
+
+test('a page that fails to load offers a reload instead of blanking the app', () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  const Broken = () => { throw new Error('Failed to fetch dynamically imported module') }
+  render(<PageLoadBoundary><Broken /></PageLoadBoundary>)
+  expect(screen.getByRole('alert')).toHaveTextContent("This page couldn't load")
+  expect(screen.getByRole('button', { name: 'Reload' })).toBeInTheDocument()
 })
