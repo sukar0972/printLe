@@ -21,6 +21,11 @@ public final class PdfSelection {
             return save(selected);
         }
     }
+    /** Writing the selected document failed, which is a storage problem rather than a bad PDF. */
+    public static final class WriteFailure extends IOException {
+        WriteFailure(IOException cause) { super(cause); }
+    }
+
     /** Checks the `%PDF-` header without reading the whole file. */
     public static boolean looksLikePdf(java.nio.file.Path file) throws IOException {
         try (var in = java.nio.file.Files.newInputStream(file)) {
@@ -33,12 +38,12 @@ public final class PdfSelection {
         if (range != null && range.length() > 1000) throw invalid("Page selection is too long");
         try (var document = Loader.loadPDF(source.toFile())) {
             if (range == null || range.isBlank()) {
-                java.nio.file.Files.copy(source, target);
+                try { java.nio.file.Files.copy(source, target); } catch (IOException e) { throw new WriteFailure(e); }
                 return document.getNumberOfPages();
             }
             try (var selected = new PDDocument()) {
                 for (int index : indices(range, document.getNumberOfPages())) copyPage(selected, document.getPage(index));
-                selected.save(target.toFile());
+                try { selected.save(target.toFile()); } catch (IOException e) { throw new WriteFailure(e); }
                 return selected.getNumberOfPages();
             }
         }

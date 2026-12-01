@@ -1,7 +1,7 @@
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import App from './App'
+import App, { PageLoadBoundary } from './App'
 
 beforeEach(() => { vi.restoreAllMocks(); window.location.hash = ''; localStorage.clear() })
 afterEach(() => { cleanup(); window.location.hash = '' })
@@ -483,4 +483,12 @@ test('simple mode lets people print without signing in', async () => {
   expect(await screen.findByRole('heading', { name: 'Welcome back' })).toBeInTheDocument()
   await userEvent.click(screen.getByRole('button', { name: 'Back to printing' }))
   await waitFor(() => expect(screen.getByText('Nothing printed yet')).toBeInTheDocument())
+})
+
+test('a page that fails to load offers a reload instead of blanking the app', () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  const Broken = () => { throw new Error('Failed to fetch dynamically imported module') }
+  render(<PageLoadBoundary><Broken /></PageLoadBoundary>)
+  expect(screen.getByRole('alert')).toHaveTextContent("This page couldn't load")
+  expect(screen.getByRole('button', { name: 'Reload' })).toBeInTheDocument()
 })

@@ -1,9 +1,11 @@
-import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Component, lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, CurrentUser, onSessionExpired, Quota } from '@/api'
 import { AppShell } from '@/components/app-shell'
 import { AppSidebarBody, SidebarNavGroup } from '@/components/app-sidebar'
 import { Login } from '@/components/login'
 import { PrintleMark } from '@/components/logo'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { Button } from '@/components/ui/button'
 import { MetricStripSkeleton, Skeleton, TableRowsSkeleton } from '@/components/ui/skeleton'
 import { PageActiveContext } from '@/hooks/page-active'
 import { accessiblePage, parsePage, type Page } from '@/lib/navigation'
@@ -55,7 +57,7 @@ export default function App() {
   const signedIn = () => api.me().then(account => { setUser(account); setSessionNotice(''); setSigningIn(false); api.quota().then(setQuota).catch(() => setQuota(undefined)) })
   if (!user || (user.guest && signingIn)) return <Login onLogin={signedIn} theme={theme} notice={sessionNotice} onBack={user?.guest ? () => setSigningIn(false) : undefined} />
   if (user.guest) return <GuestPrinting theme={theme} onSignIn={() => setSigningIn(true)} />
-  if (user.setupRequired && !preview.on) return <Suspense fallback={<BootSkeleton />}><SetupWizard onDone={() => { setUser({ ...user, setupRequired: false }); setPage('queue') }} /></Suspense>
+  if (user.setupRequired && !preview.on) return <PageLoadBoundary><Suspense fallback={<BootSkeleton />}><SetupWizard onDone={() => { setUser({ ...user, setupRequired: false }); setPage('queue') }} /></Suspense></PageLoadBoundary>
   const sidebarGroups: SidebarNavGroup[] = [
     {
       label: 'Workspace',
@@ -116,8 +118,29 @@ function KeepAlive({ page, current, children }: { page: Page; current: Page; chi
   const [seen, setSeen] = useState(page === current)
   useEffect(() => { if (page === current) setSeen(true) }, [page, current])
   if (!seen) return null
-  return <PageActiveContext.Provider value={page === current}><div hidden={page !== current}><Suspense fallback={<BootSkeleton />}>{children}</Suspense></div></PageActiveContext.Provider>
+  return <PageActiveContext.Provider value={page === current}><div hidden={page !== current}><PageLoadBoundary><Suspense fallback={<BootSkeleton />}>{children}</Suspense></PageLoadBoundary></div></PageActiveContext.Provider>
 }
+/**
+ * A page that fails to load (usually because printLe was updated while this tab was open, so the
+ * old page file is gone) shows a reload prompt in its place instead of blanking the whole app.
+ */
+export class PageLoadBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false }
+  static getDerivedStateFromError() { return { failed: true } }
+  render() {
+    if (!this.state.failed) return this.props.children
+    return <main className="page grid gap-6">
+      <Alert role="alert">
+        <AlertTitle>This page couldn't load</AlertTitle>
+        <AlertDescription>
+          printLe may have been updated since you opened it. Reload to continue.
+          <Button className="mt-3" size="sm" onClick={() => location.reload()}>Reload</Button>
+        </AlertDescription>
+      </Alert>
+    </main>
+  }
+}
+
 function BootSkeleton() {
   return <main className="page grid gap-6" aria-busy="true" aria-label="Loading">
     <div className="quota-block">

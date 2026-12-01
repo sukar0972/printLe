@@ -80,6 +80,7 @@ public class JobService {
             if (!PdfSelection.looksLikePdf(upload))
                 throw new ResponseStatusException(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "Only PDF files are supported");
             try { pages = PdfSelection.select(upload, pageRange, stored); }
+            catch (PdfSelection.WriteFailure e) { throw e; }
             catch (IOException e) { throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "The PDF is invalid or encrypted", e); }
             if (pages < 1) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "The PDF has no pages");
             if (pages > policy.getMaxPagesPerJob()) throw new ResponseStatusException(HttpStatus.CONFLICT, "This document exceeds the per-job page limit");
@@ -111,7 +112,8 @@ public class JobService {
     private static void deleteOnRollback(Path path) {
         if (!org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) return;
         org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(new org.springframework.transaction.support.TransactionSynchronization() {
-            @Override public void afterCompletion(int status) { if (status != STATUS_COMMITTED) deleteQuietly(path); }
+            // Only a confirmed rollback: on STATUS_UNKNOWN the job may have committed and still needs its file.
+            @Override public void afterCompletion(int status) { if (status == STATUS_ROLLED_BACK) deleteQuietly(path); }
         });
     }
 
