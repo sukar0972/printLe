@@ -1,0 +1,7 @@
+# Compose override for Bombadil runs: turns on the in-process Fake Printer so
+# nothing reaches a real printer. Used by test/bombadil/run.sh with its own
+# project name, port and volumes, so it never touches another printLe stack.
+services:
+  server:
+    environment:
+      PRINTLE_FAKE_PRINTER: "true"
