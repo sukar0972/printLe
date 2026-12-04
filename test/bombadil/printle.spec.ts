@@ -147,7 +147,9 @@ const row = (name: string) => app.current.rows.find(r => r.name === name);
  */
 // Properties run outside the page (no URL global), so match the "<status> <url>" string directly.
 // Covers release, flip, cancel (DELETE /api/jobs/{id}), test page and adding a printer.
-const PRINTER_CALL = /^502 https?:\/\/[^/]+\/api\/(jobs\/[^/?]+(\/(release|flip))?|printers\/([^/?]+\/test-page|ipp))(\?|$)/;
+// Job and printer ids are UUIDs, so other routes under /api/jobs (such as /api/jobs/quota) still count.
+const ID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+const PRINTER_CALL = new RegExp(`^502 https?://[^/]+/api/(jobs/${ID}(/(release|flip))?|printers/(${ID}/test-page|ipp))(\\?|$)`);
 export const noServerErrors = always(() => app.current.serverErrors.every(e => PRINTER_CALL.test(e)));
 
 // ---------------------------------------------------------------------------
@@ -263,7 +265,8 @@ const PRINTING = ["Pending", "Pending Held", "Processing", "Processing Stopped"]
  * Status changes PrintJob allows (comparing two snapshots, so a quick Submission Unknown may be skipped):
  * a submit starts from Held or Awaiting Flip and passes through Submission Unknown; a failed submit
  * goes back to where it started; the printer moves among the printing states and ends the job;
- * the odd pass of a manual duplex ends in Awaiting Flip; Retry turns Aborted into Held; only Held expires.
+ * the odd pass of a manual duplex ends in Awaiting Flip (straight from Held when the printer finishes it
+ * during the submit); Retry turns Aborted into Held; only Held expires.
  */
 function legalMove(from: string, to: string) {
   if (from === to) return true;
@@ -273,7 +276,7 @@ function legalMove(from: string, to: string) {
     case "Expired": return from === "Held";
     case "Held": return from === "Submission Unknown";
     case "Submission Unknown": return from === "Held" || from === "Awaiting Flip";
-    case "Awaiting Flip": return from === "Submission Unknown" || PRINTING.includes(from);
+    case "Awaiting Flip": return from === "Held" || from === "Submission Unknown" || PRINTING.includes(from);
     default: return true; // printing states, Completed, Canceled, Aborted
   }
 }
