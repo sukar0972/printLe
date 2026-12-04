@@ -87,7 +87,7 @@ const app = extract(s => {
     signedInAs: txt(d.querySelector('[aria-label="Account menu"] .text-muted-foreground')) || null,
     title: txt(d.querySelector(".topbar strong")) || null,
     nav,
-    adminPageShown: ["Printers", "Settings", "Users & Reports", "Fake Printer"].includes(txt(d.querySelector(".topbar strong"))),
+    page: txt(d.querySelector(".topbar strong")),
     queueShown: !!ledger,
     queueLoading: !!ledger?.querySelector('[aria-busy="true"]') && rows.length === 0,
     pills,
@@ -95,7 +95,8 @@ const app = extract(s => {
     search,
     firstPage: pageButtons.length === 0 || txt(pageButtons[0]) === "1",
     // Newest first: the "Added" column (first) sorted descending.
-    defaultSort: ledger?.querySelector("thead th")?.getAttribute("aria-sort") === "descending",
+    // An empty queue has no table header; its first upload is shown either way.
+    defaultSort: !ledger?.querySelector("thead th") || ledger.querySelector("thead th")?.getAttribute("aria-sort") === "descending",
     rows,
     viewing: viewing ? { visible: Number(viewing[1]), total: Number(viewing[2]) } : null,
     waiting: metric("Waiting"),
@@ -142,10 +143,11 @@ const row = (name: string) => app.current.rows.find(r => r.name === name);
 
 /**
  * No API call answers with a 5xx. Exception: 502 from the calls that talk to a printer
- * (release, manual-duplex flip, test page) is how the API reports an unreachable printer.
+ * is how the API reports an unreachable printer (DirectIppClient.IppException).
  */
 // Properties run outside the page (no URL global), so match the "<status> <url>" string directly.
-const PRINTER_CALL = /^502 https?:\/\/[^/]+\/api\/(jobs\/[^/?]+\/(release|flip)|printers\/[^/?]+\/test-page)(\?|$)/;
+// Covers release, flip, cancel (DELETE /api/jobs/{id}), test page and adding a printer.
+const PRINTER_CALL = /^502 https?:\/\/[^/]+\/api\/(jobs\/[^/?]+(\/(release|flip))?|printers\/([^/?]+\/test-page|ipp))(\?|$)/;
 export const noServerErrors = always(() => app.current.serverErrors.every(e => PRINTER_CALL.test(e)));
 
 // ---------------------------------------------------------------------------
@@ -161,7 +163,8 @@ export const userSeesNoAdminPages = always(() => {
   if (!c.shell || c.role === "admin" || c.role === null) return true;
   const adminNav = ["Printers", "Settings", "Fake Printer"].some(t => c.nav.includes(t));
   const managerNav = c.role !== "manager" && c.nav.includes("Users & Reports");
-  return !adminNav && !managerNav && !c.adminPageShown;
+  const adminPage = ["Printers", "Settings", "Fake Printer"].includes(c.page) || (c.role !== "manager" && c.page === "Users & Reports");
+  return !adminNav && !managerNav && !adminPage;
 });
 
 /**
@@ -255,13 +258,24 @@ function label(status: string) {
   return status.toLowerCase().split("_").map(w => w[0].toUpperCase() + w.slice(1)).join(" ");
 }
 const TERMINAL = ["Completed", "Canceled", "Expired"];
-const ACTIVE_LABELS = ACTIVE.map(label);
+const PRINTING = ["Pending", "Pending Held", "Processing", "Processing Stopped"];
+/**
+ * Status changes PrintJob allows (comparing two snapshots, so a quick Submission Unknown may be skipped):
+ * a submit starts from Held or Awaiting Flip and passes through Submission Unknown; a failed submit
+ * goes back to where it started; the printer moves among the printing states and ends the job;
+ * the odd pass of a manual duplex ends in Awaiting Flip; Retry turns Aborted into Held; only Held expires.
+ */
 function legalMove(from: string, to: string) {
   if (from === to) return true;
-  if (TERMINAL.includes(from)) return false;                     // finished jobs never change
-  if (from === "Aborted") return to === "Held";                  // only Retry reopens an aborted job
-  if (to === "Held") return from === "Submission Unknown";       // a failed send can return to the queue
-  return from === "Held" || ACTIVE_LABELS.includes(from);
+  if (TERMINAL.includes(from)) return false;
+  if (from === "Aborted") return to === "Held";
+  switch (to) {
+    case "Expired": return from === "Held";
+    case "Held": return from === "Submission Unknown";
+    case "Submission Unknown": return from === "Held" || from === "Awaiting Flip";
+    case "Awaiting Flip": return from === "Submission Unknown" || PRINTING.includes(from);
+    default: return true; // printing states, Completed, Canceled, Aborted
+  }
 }
 
 /** A job's status only moves forward: completed/canceled never come back, printing never returns to held. */
@@ -273,6 +287,12 @@ export const statusOnlyMovesForward = always(now(() => {
     return app.current.rows.every(r => !before.has(r.name) || legalMove(before.get(r.name)!, r.status));
   });
 }));
+
+/** Each account sees only its own jobs. */
+export const jobsStayPrivate = always(() => {
+  const role = app.current.role;
+  return !role || app.current.rows.every(r => !r.name.startsWith("bombadil-") || r.name.startsWith(`bombadil-${role}-`));
+});
 
 /** Upload names are unique, so each name appears in at most one row. */
 export const noDuplicateRows = always(() => {
@@ -292,9 +312,10 @@ function expectation([, kind, pages, copies, range]: UploadArgs): "ok" | "client
   }
   return kind === "pdf" ? "ok" : "server";
 }
-const QUOTA_ERROR = /monthly page allowance/i;
+// Refusals that do not depend on the upload itself: page allowance and the 10-per-minute upload limit.
+const QUOTA_ERROR = /monthly page allowance|too many upload requests/i;
 
-/** A valid upload always shows up in the queue (or is refused only for quota). */
+/** A valid upload always shows up in the queue (or is refused only for quota or rate limit). */
 export const submittedJobAppears = always(() => {
   const args = lastCustom("upload") as UploadArgs | null;
   if (!args || expectation(args) !== "ok") return true;
@@ -368,11 +389,15 @@ const login = registerCustomAction("login", async (document, window, who: string
 
 const logout = registerCustomAction("logout", async (document, window) => {
   // Open the account menu the way a pointer does (Radix opens on pointerdown), then choose Sign out.
-  const trigger = document.querySelector<HTMLElement>('[aria-label="Account menu"]');
-  if (!trigger) return;
-  trigger.dispatchEvent(new window.PointerEvent("pointerdown", { bubbles: true, button: 0, pointerType: "mouse" }));
+  const signOut = () => [...document.querySelectorAll<HTMLElement>('[role="menu"] [role="menuitem"]')].find(m => m.textContent?.includes("Sign out"));
+  // A random click may already have opened the menu; pressing the trigger again would close it.
+  if (!signOut()) {
+    const trigger = document.querySelector<HTMLElement>('[aria-label="Account menu"]');
+    if (!trigger) return;
+    trigger.dispatchEvent(new window.PointerEvent("pointerdown", { bubbles: true, button: 0, pointerType: "mouse" }));
+  }
   for (let i = 0; i < 20; i++) {
-    const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(m => m.textContent?.includes("Sign out"));
+    const item = signOut();
     if (item) { item.click(); return; }
     await new Promise(r => setTimeout(r, 25));
   }
@@ -383,6 +408,9 @@ const upload = registerCustomAction("upload", async (document, window, name: str
   const form = [...document.querySelectorAll<HTMLFormElement>(".upload-zone form")].find(f => !f.closest("[hidden]"));
   if (!form) return;
   const tick = () => new Promise(r => setTimeout(r, 30));
+  const submit = form.querySelector<HTMLButtonElement>('button[type="submit"]');
+  // Like a user, wait for an upload already in flight before filling the form again.
+  for (let i = 0; i < 150 && submit?.disabled; i++) await new Promise(r => setTimeout(r, 100));
   const pdf = (n: number) => {
     const objects = ["<< /Type /Catalog /Pages 2 0 R >>"];
     const kids: string[] = [];
@@ -418,23 +446,29 @@ const upload = registerCustomAction("upload", async (document, window, name: str
   if (copiesInput) setValue(copiesInput, copies);
   const mode = (labelText: string) => [...form.querySelectorAll<HTMLButtonElement>(".page-tune-segments button")]
     .find(b => b.textContent?.trim() === labelText)?.click();
-  if (range === "") mode("All");
-  else {
-    mode("Range");
+  mode(range === "" ? "All" : "Range");
+  await tick();
+  // A random click may have left "Odd pages" or "Even pages" chosen; the fixtures assume all pages.
+  const include = form.querySelector<HTMLButtonElement>('.page-tune-menu button[aria-haspopup="listbox"]');
+  if (include && include.textContent?.trim() !== "All pages") {
+    include.click();
     await tick();
+    [...form.querySelectorAll<HTMLButtonElement>('.page-tune-menu [role="option"]')].find(o => o.textContent?.trim() === "All pages")?.click();
+    await tick();
+  }
+  if (range !== "") {
     const rangeInput = form.querySelector<HTMLInputElement>('input[aria-label="Page range"]');
     if (rangeInput) setValue(rangeInput, range);
   }
   await tick();
-  // Click the real button: it is disabled while an upload is in flight, and it triggers the browser's validation.
-  const submit = form.querySelector<HTMLButtonElement>('button[type="submit"]');
+  // Click the real button: it triggers the browser's validation like a user's click.
   submit?.click();
   await tick();
   // Wait until the form is no longer busy: the upload and the queue refresh after it are done.
   for (let i = 0; i < 150 && submit?.disabled; i++) await new Promise(r => setTimeout(r, 100));
 });
 
-// Releases the n-th held job on screen to the first printer that accepts it.
+// Releases the n-th held job on screen to the seeded Fake Printer (never another registered printer).
 const release = registerCustomAction("release", async (document, _window, n: number) => {
   const ledger = [...document.querySelectorAll("main.ledger-page")].find(m => !m.closest("[hidden]"));
   const buttons = ledger ? [...ledger.querySelectorAll<HTMLButtonElement>("tbody .job-actions button")].filter(b => b.textContent?.trim() === "Print") : [];
@@ -443,7 +477,8 @@ const release = registerCustomAction("release", async (document, _window, n: num
   button.click();
   for (let i = 0; i < 20; i++) {
     await new Promise(r => setTimeout(r, 25));
-    const choice = [...document.querySelectorAll<HTMLButtonElement>(".printer-choice")].find(b => !b.disabled);
+    const choice = [...document.querySelectorAll<HTMLButtonElement>(".printer-choice")]
+      .find(b => !b.disabled && b.querySelector("strong")?.textContent?.trim() === "Fake Printer");
     if (choice) { choice.click(); return; }
   }
 });
@@ -489,8 +524,9 @@ export const printleActions = weighted([
   [20, actions(() => ["admin", "admin", "admin", "user", "user", "user", "wrong", "unknown"]
     .map(who => login(who, ACCOUNTS[who][0], ACCOUNTS[who][1]))).when(loggedOut)],
   [2, actions(() => [logout()]).when(signedIn)],
+  // Names carry the uploader's role, so jobsStayPrivate can tell whose job a row is.
   [20, actions(() => UPLOADS.map(([kind, pages, copies, range]) =>
-    upload(`bombadil-${Date.now().toString(36)}-${uploads++}.pdf`, kind, pages, copies, range)))
+    upload(`bombadil-${app.current.role}-${Date.now().toString(36)}-${uploads++}.pdf`, kind, pages, copies, range)))
     .when(queueIdle)],
   [10, actions(() => [0, 1, 2].map(n => release(n))).when(() => queueIdle() && app.current.rows.some(r => r.status === "Held"))],
   [10, actions(() => ["processing", "completed", "completed", "aborted", "canceled", "stopped"].flatMap(state => [0, 1].map(n => printer(state, n))))

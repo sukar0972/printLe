@@ -5,7 +5,7 @@
 # project name, port and volumes), seeds test accounts, and runs the Bombadil
 # spec against it. The stack and its volumes are removed afterwards.
 #   BOMBADIL_PORT=18080      host port for the web container (127.0.0.1 only)
-#   BOMBADIL_PROJECT=name    Compose project name (default: printle-bombadil)
+#   BOMBADIL_PROJECT=name    Compose project name (default: printle-bombadil); must not exist yet
 #   BOMBADIL_KEEP=1          leave the stack running afterwards (to inspect it)
 #   BOMBADIL_REUSE=1         use an already running, already seeded stack
 #   BOMBADIL_KEEP_GOING=1    keep testing after a violation
@@ -32,11 +32,13 @@ compose=(docker compose -p "$project" -f "$root/compose.yaml" -f "$here/compose.
 parent=${BOMBADIL_WORK:-${TMPDIR:-/tmp}}
 mkdir -p "$parent"
 work=$(mktemp -d "$(cd "$parent" && pwd)/bombadil.XXXXXX")
+started=""
 cleanup() {
   status=$?
-  if [ "${BOMBADIL_KEEP:-}" != 1 ] && [ "${BOMBADIL_REUSE:-}" != 1 ]; then
+  # Only remove a stack this invocation started.
+  if [ -n "$started" ] && [ "${BOMBADIL_KEEP:-}" != 1 ]; then
     "${compose[@]}" logs --no-color server >"$work/server.log" 2>&1 || true
-    "${compose[@]}" down -v --remove-orphans >/dev/null 2>&1 || true
+    "${compose[@]}" down -v --remove-orphans >/dev/null 2>&1 || echo "Could not remove Compose project $project" >&2
   fi
   rm -rf "$work/bin"
   if [ "$status" -ne 0 ]; then echo "Bombadil trace and server log kept in $work" >&2; else rm -rf "$work"; fi
@@ -46,9 +48,16 @@ trap cleanup EXIT
 
 [ -d "$here/node_modules/@antithesishq/bombadil" ] || npm --prefix "$here" ci --no-audit --no-fund
 
-# Bombadil looks for Chrome/Chromium on PATH; fall back to Playwright's newest Chromium.
-if [ -n "${CHROME:-}" ] || ! command -v chromium >/dev/null && ! command -v google-chrome >/dev/null && ! command -v chromium-browser >/dev/null; then
-  chrome=${CHROME:-$(ls -d "${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}"/chromium-*/chrome-linux*/chrome 2>/dev/null | sort -V | tail -1)}
+# Bombadil looks for Chrome/Chromium on PATH. Use $CHROME if set, else fall back to Playwright's newest Chromium.
+chrome=${CHROME:-}
+if [ -z "$chrome" ] && ! command -v chromium >/dev/null && ! command -v google-chrome >/dev/null && ! command -v chromium-browser >/dev/null; then
+  shopt -s nullglob
+  candidates=("${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}"/chromium-*/chrome-linux*/chrome)
+  shopt -u nullglob
+  if [ ${#candidates[@]} -gt 0 ]; then chrome=$(printf '%s\n' "${candidates[@]}" | sort -V | tail -1); fi
+  if [ -z "$chrome" ]; then echo "No Chrome found. Install one, set CHROME, or run: npx playwright install chromium" >&2; exit 1; fi
+fi
+if [ -n "$chrome" ]; then
   if [ ! -x "$chrome" ]; then
     echo "No Chrome found. Install one, set CHROME, or run: npx playwright install chromium" >&2
     exit 1
@@ -58,8 +67,12 @@ fi
 
 base="http://127.0.0.1:$port"
 if [ "${BOMBADIL_REUSE:-}" != 1 ]; then
-  # Start from empty volumes so every run sees the same first state.
-  "${compose[@]}" down -v --remove-orphans >/dev/null 2>&1 || true
+  # Never take over (or later delete) a project that is already running, e.g. a developer's own stack.
+  if [ -n "$("${compose[@]}" ps -aq 2>/dev/null)" ]; then
+    echo "Compose project $project already exists. Stop it, pick BOMBADIL_PROJECT, or set BOMBADIL_REUSE=1." >&2
+    exit 1
+  fi
+  started=1
   echo "Starting printLe ($project on $base); the first build takes a few minutes…"
   "${compose[@]}" up -d --build --wait --wait-timeout 600 >"$work/compose.log" 2>&1 \
     || { cat "$work/compose.log" >&2; exit 1; }
