@@ -28,6 +28,8 @@ printle:
   trusted-proxies: ${PRINTLE_TRUSTED_PROXIES:}
   # A simulated IPP printer for development and testing. Keep it off in production.
   fake-printer: ${PRINTLE_FAKE_PRINTER:false}
+  # Host shown in the Fake Printer's IPP address. Blank picks a non-loopback address of this server.
+  fake-printer-host: ${PRINTLE_FAKE_PRINTER_HOST:}
   # Print without signing in, like the original printLe. Admins still sign in to manage printers.
   simple-mode: ${PRINTLE_SIMPLE_MODE:false}
   storage-path: ${PRINTLE_STORAGE_PATH:./data/jobs}

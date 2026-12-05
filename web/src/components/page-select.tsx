@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { flushSync } from 'react-dom'
 
 /* Compact page selector for the print box.
    Number fields scrub: drag the label, use arrow up or down in the field (shift for ×10), or type. */
@@ -188,8 +189,12 @@ export function PageSelect({ options: printOptions }: { options?: ReactNode } = 
   }
 
   return (
-    <div ref={rootRef} className="page-tune" role="group" aria-label={printOptions ? 'Print settings' : 'Pages to print'} onInvalidCapture={(event) => {
-      if (printOptions && tab === 'options' && !(event.target as HTMLElement).closest('.page-tune-options')) setTab('pages')
+    <div ref={rootRef} className="page-tune" role="group" aria-label={printOptions ? 'Print settings' : 'Pages to print'} onInvalidCapture={() => {
+      // The browser reports the first invalid field in the form, and can't focus one on an inert tab.
+      // Show that field's tab before it tries; flushSync drops `inert` before this event returns.
+      const first = rootRef.current?.querySelector('input:invalid, select:invalid, textarea:invalid')
+      const owner = first?.closest<HTMLElement>('[data-tab]')?.dataset.tab
+      if ((owner === 'pages' || owner === 'options') && owner !== tab) flushSync(() => setTab(owner))
     }}>
       <input type="hidden" name="pages" value={value} />
       <div className="page-tune-bar">
@@ -201,8 +206,8 @@ export function PageSelect({ options: printOptions }: { options?: ReactNode } = 
         ) : <span className="page-tune-title">Pages</span>}
       </div>
       <div className="page-tune-panels">
-      {printOptions && <div className="page-tune-options" role="tabpanel" aria-label="Copies and color" data-inactive={tab !== 'options' || undefined} inert={tab !== 'options'}>{printOptions}</div>}
-      <div data-inactive={tab !== 'pages' || undefined} inert={tab !== 'pages'}>
+      {printOptions && <div className="page-tune-options" role="tabpanel" aria-label="Copies and color" data-tab="options" data-inactive={tab !== 'options' || undefined} inert={tab !== 'options'}>{printOptions}</div>}
+      <div data-tab="pages" data-inactive={tab !== 'pages' || undefined} inert={tab !== 'pages'}>
       <div className="page-tune-body">
         <div className="page-tune-segments" role="group" aria-label="Page selection">
           <span className="page-tune-thumb" aria-hidden="true" data-mode={mode} />

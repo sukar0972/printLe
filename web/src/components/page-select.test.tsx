@@ -143,3 +143,38 @@ test('rejects whitespace-only ranges before submitting the form', async () => {
   await user.click(screen.getByRole('button', { name: 'Add' }))
   expect(submit).toHaveBeenCalledWith('2-4')
 })
+
+// Regression: an invalid field on the hidden tab blocked submit with no visible error,
+// because the browser can't focus a field inside an inert panel.
+test('shows the tab holding the first invalid field when submit is blocked', async () => {
+  const user = userEvent.setup()
+  const submit = vi.fn()
+  render(<form onSubmit={event => { event.preventDefault(); submit() }}>
+    <PageSelect options={<input aria-label="Copies" name="copies" type="number" min="1" max="100" defaultValue="1" />} />
+    <button type="submit">Add</button>
+  </form>)
+  const copiesTab = screen.getByRole('tab', { name: 'Copies & color' })
+  const pagesTab = screen.getByRole('tab', { name: 'Pages' })
+  const copiesPanel = screen.getByRole('tabpanel', { hidden: true })
+
+  await user.click(copiesTab)
+  await user.clear(screen.getByLabelText('Copies'))
+  await user.type(screen.getByLabelText('Copies'), '0')
+  await user.click(pagesTab)
+  expect(copiesPanel).toHaveAttribute('inert')
+  await user.click(screen.getByRole('button', { name: 'Add' }))
+  expect(submit).not.toHaveBeenCalled()
+  expect(copiesTab).toHaveAttribute('aria-selected', 'true')
+  expect(copiesPanel).not.toHaveAttribute('inert')
+
+  // And the other way: an invalid page range on the Pages tab while Copies & color is showing.
+  await user.clear(screen.getByLabelText('Copies'))
+  await user.type(screen.getByLabelText('Copies'), '2')
+  await user.click(pagesTab)
+  await user.click(screen.getByRole('button', { name: 'Range' }))
+  await user.click(copiesTab)
+  await user.click(screen.getByRole('button', { name: 'Add' }))
+  expect(submit).not.toHaveBeenCalled()
+  expect(pagesTab).toHaveAttribute('aria-selected', 'true')
+  expect(screen.getByRole('textbox', { name: 'Page range' }).closest('[data-tab]')).not.toHaveAttribute('inert')
+})

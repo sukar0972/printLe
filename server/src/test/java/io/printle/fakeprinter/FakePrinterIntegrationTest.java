@@ -80,6 +80,29 @@ class FakePrinterIntegrationTest {
         mvc.perform(get("/api/admin/fake-printer")).andExpect(status().isOk()).andExpect(jsonPath("$.enabled").value(true));
     }
 
+    // Regression: Manage → Fake Printer showed ipp://127.0.0.1:…, which Add printer rejects as loopback.
+    @Test void advertisedAddressIsAcceptedByAddPrinter() throws Exception {
+        String advertised = JsonPath.read(mvc.perform(get("/api/admin/fake-printer").with(request -> { request.setLocalPort(port); return request; }))
+            .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.localUri");
+        String host = URI.create(advertised).getHost();
+        assertFalse(java.net.InetAddress.getByName(host).isLoopbackAddress(), advertised);
+        assertTrue(advertised.endsWith(":" + port + fake.snapshot().path()), advertised);
+        assertEquals("Fake Printer", ipp.inspect(advertised).name());
+        var list = mvc.perform(get("/api/printers")).andReturn().getResponse().getContentAsString();
+        boolean registered = !JsonPath.<List<String>>read(list, "$[?(@.ippUri == '" + advertised + "')].id").isEmpty();
+        mvc.perform(post("/api/printers/ipp").with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"name\":\"Fake Printer\",\"uri\":\"" + advertised + "\"}"))
+            .andExpect(registered ? status().isConflict() : status().isCreated());
+    }
+
+    @Test void configuredHostIsAdvertised() {
+        var request = new org.springframework.mock.web.MockHttpServletRequest();
+        request.setLocalAddr("127.0.0.1");
+        request.setLocalPort(8080);
+        assertEquals("ipp://server:8080/p", new FakePrinterController(fake, "server").printerUri(request, "/p"));
+        assertNotEquals("127.0.0.1", URI.create(new FakePrinterController(fake, "").printerUri(request, "/p")).getHost());
+    }
+
     @Test void actualClientCanFindCancelStopAndFailJobs() throws Exception {
         Path file = Files.createTempFile("fake-printer-test", ".pdf");
         try {

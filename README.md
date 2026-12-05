@@ -107,6 +107,12 @@ Compose file (`compose.dev.yaml`) turns it on. Administrators can then open
 to register it. No additional container or physical printer is
 required.
 
+Printer links can't point at loopback (`127.0.0.1`, `localhost`), so the address
+uses a host the backend can reach itself on: `PRINTLE_FAKE_PRINTER_HOST` if set
+(`compose.dev.yaml` sets it to the `server` service, giving
+`ipp://server:8080/api/fake-printer/ipp/<token>`), otherwise one of the server's
+non-loopback addresses.
+
 Upload a PDF in **Print queue** and release it to that printer. Return to
 **Fake Printer** to see discovery, Create-Job, Send-Document, status polls, and
 cancellation, including decoded request/response attributes and IPP status codes.

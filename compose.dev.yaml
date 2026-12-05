@@ -9,6 +9,8 @@ services:
     ports: ["8081:8080"]
     environment:
       PRINTLE_FAKE_PRINTER: "true"
+      # The address Manage → Fake Printer shows. Printer links can't use loopback, so use the service name.
+      PRINTLE_FAKE_PRINTER_HOST: server
   web:
     image: node:24-alpine
     build: !reset null
