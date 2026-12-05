@@ -108,10 +108,11 @@ to register it. No additional container or physical printer is
 required.
 
 Printer links can't point at loopback (`127.0.0.1`, `localhost`), so the address
-uses a host the backend can reach itself on: `PRINTLE_FAKE_PRINTER_HOST` if set
-(`compose.dev.yaml` sets it to the `server` service, giving
-`ipp://server:8080/api/fake-printer/ipp/<token>`), otherwise one of the server's
-non-loopback addresses.
+shown uses `PRINTLE_FAKE_PRINTER_HOST` if set (`compose.dev.yaml` sets it to the
+`server` service, giving `ipp://server:8080/api/fake-printer/ipp/<token>`), and
+otherwise guesses one of the server's non-loopback addresses. If Add printer can't
+reach the guessed address (for example, the backend listens only on `127.0.0.1`),
+set `PRINTLE_FAKE_PRINTER_HOST` to a non-loopback name or IP the backend listens on.
 
 Upload a PDF in **Print queue** and release it to that printer. Return to
 **Fake Printer** to see discovery, Create-Job, Send-Document, status polls, and

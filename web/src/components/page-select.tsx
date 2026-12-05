@@ -192,8 +192,11 @@ export function PageSelect({ options: printOptions }: { options?: ReactNode } = 
     <div ref={rootRef} className="page-tune" role="group" aria-label={printOptions ? 'Print settings' : 'Pages to print'} onInvalidCapture={() => {
       // The browser reports the first invalid field in the form, and can't focus one on an inert tab.
       // Show that field's tab before it tries; flushSync drops `inert` before this event returns.
-      const first = rootRef.current?.querySelector('input:invalid, select:invalid, textarea:invalid')
-      const owner = first?.closest<HTMLElement>('[data-tab]')?.dataset.tab
+      // Only when that field is ours: an earlier invalid field elsewhere (e.g. no file chosen) is reported instead.
+      const root = rootRef.current
+      const scope = root?.closest('form') ?? root
+      const first = scope?.querySelector('input:invalid, select:invalid, textarea:invalid')
+      const owner = first && root?.contains(first) ? first.closest<HTMLElement>('[data-tab]')?.dataset.tab : undefined
       if ((owner === 'pages' || owner === 'options') && owner !== tab) flushSync(() => setTab(owner))
     }}>
       <input type="hidden" name="pages" value={value} />

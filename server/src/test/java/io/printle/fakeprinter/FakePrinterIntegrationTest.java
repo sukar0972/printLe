@@ -100,6 +100,8 @@ class FakePrinterIntegrationTest {
         request.setLocalAddr("127.0.0.1");
         request.setLocalPort(8080);
         assertEquals("ipp://server:8080/p", new FakePrinterController(fake, "server").printerUri(request, "/p"));
+        assertEquals("ipp://[fd00::10]:8080/p", new FakePrinterController(fake, "[fd00::10]").printerUri(request, "/p"));
+        assertEquals("ipp://[fd00::10]:8080/p", new FakePrinterController(fake, "fd00::10").printerUri(request, "/p"));
         assertNotEquals("127.0.0.1", URI.create(new FakePrinterController(fake, "").printerUri(request, "/p")).getHost());
     }
 

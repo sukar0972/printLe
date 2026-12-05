@@ -178,3 +178,18 @@ test('shows the tab holding the first invalid field when submit is blocked', asy
   expect(pagesTab).toHaveAttribute('aria-selected', 'true')
   expect(screen.getByRole('textbox', { name: 'Page range' }).closest('[data-tab]')).not.toHaveAttribute('inert')
 })
+
+test('leaves the tab alone when an earlier field outside it is the one reported', async () => {
+  const user = userEvent.setup()
+  render(<form onSubmit={event => event.preventDefault()}>
+    <input aria-label="File" name="file" required />
+    <PageSelect options={<input aria-label="Copies" name="copies" type="number" min="1" max="100" defaultValue="1" />} />
+    <button type="submit">Add</button>
+  </form>)
+  await user.click(screen.getByRole('tab', { name: 'Copies & color' }))
+  await user.clear(screen.getByLabelText('Copies'))
+  await user.type(screen.getByLabelText('Copies'), '0')
+  await user.click(screen.getByRole('tab', { name: 'Pages' }))
+  await user.click(screen.getByRole('button', { name: 'Add' }))
+  expect(screen.getByRole('tab', { name: 'Pages' })).toHaveAttribute('aria-selected', 'true')
+})

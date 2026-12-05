@@ -51,7 +51,7 @@ public class FakePrinterController {
         String fallback = null;
         for (String candidate : candidates) {
             if (candidate == null || candidate.isBlank()) continue;
-            String uri = "ipp://" + (candidate.contains(":") ? "[" + candidate + "]" : candidate) + ":" + request.getLocalPort() + path;
+            String uri = "ipp://" + (candidate.contains(":") && !candidate.startsWith("[") ? "[" + candidate + "]" : candidate) + ":" + request.getLocalPort() + path;
             if (fallback == null) fallback = uri;
             try {
                 return io.printle.ipp.DirectIppClient.validateUri(uri);
