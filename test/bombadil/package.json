@@ -1,0 +1,12 @@
+{
+  "name": "printle-bombadil",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "fuzz": "./run.sh 3m",
+    "fuzz:long": "./run.sh 20m"
+  },
+  "devDependencies": {
+    "@antithesishq/bombadil": "0.8.1"
+  }
+}
