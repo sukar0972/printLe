@@ -16,6 +16,9 @@ Environment:
 """
 import hashlib, http.cookiejar, io, json, os, re, subprocess, sys, tarfile, time, urllib.error, urllib.parse, urllib.request, uuid, zlib
 
+# seed.sh registers the Fake Printer at the Compose service name; nothing else may be the print target.
+SIMULATOR = "ipp://server:8080"
+SIMULATOR_PATH = re.compile(r"/api/fake-printer/ipp/[A-Za-z0-9_-]+")
 TIMEOUT = 30          # seconds per HTTP request
 SETTLE = 60           # seconds to wait for the server's job poller to pick up a Fake Printer state change
 SOURCE_PAGES = 5
@@ -38,17 +41,37 @@ def pdf(pages):
     return out.getvalue()
 
 
+def objects(document):
+    """Indirect objects of a PDF by number, including those packed in Flate-compressed object streams."""
+    found = {int(m.group(1)): m.group(2) for m in re.finditer(rb"(?<![\d])(\d+)\s+0\s+obj\b(.*?)\bendobj", document, re.S)}
+    for body in list(found.values()):
+        if not re.search(rb"/Type\s*/ObjStm\b", body): continue
+        length, first = (int(re.search(rb"/%s\s+(\d+)" % key, body).group(1)) for key in (b"Length", b"First"))
+        start = re.search(rb"stream\r?\n", body).end()
+        data = zlib.decompress(body[start:start + length])
+        header = [int(n) for n in data[:first].split()]
+        pairs = list(zip(header[0::2], header[1::2]))
+        for i, (number, offset) in enumerate(pairs):
+            end = first + pairs[i + 1][1] if i + 1 < len(pairs) else len(data)
+            found.setdefault(number, data[first + offset:end])
+    return found
+
+
 def page_widths(document):
-    """MediaBox widths of the pages in a PDF, looking inside Flate-compressed object streams too."""
-    texts = [document]
-    for match in re.finditer(rb"stream\r?\n(.*?)endstream", document, re.S):
-        try: texts.append(zlib.decompress(match.group(1)))
-        except zlib.error: pass
-    widths = []
-    for text in texts:
-        for page in re.finditer(rb"/Type\s*/Page(?![a-zA-Z]).*?/MediaBox\s*\[\s*[\d.]+\s+[\d.]+\s+([\d.]+)", text, re.S):
-            widths.append(int(float(page.group(1))))
-    return sorted(widths)
+    """MediaBox widths of a PDF's pages, in page-tree order."""
+    objs = objects(document)
+    def width(number):
+        box = re.search(rb"/MediaBox\s*\[\s*[\d.-]+\s+[\d.-]+\s+([\d.]+)", objs[number])
+        return [int(float(box.group(1)))] if box else []
+    def walk(number):
+        body = objs[number]
+        if re.search(rb"/Type\s*/Pages\b", body):
+            kids = re.search(rb"/Kids\s*\[(.*?)\]", body, re.S).group(1)
+            return [w for kid in re.findall(rb"(\d+)\s+0\s+R", kids) for w in walk(int(kid))]
+        return width(number)
+    roots = [n for n, body in objs.items() if re.search(rb"/Type\s*/Pages\b", body) and not re.search(rb"/Parent\b", body)]
+    if len(roots) != 1: return None
+    return walk(roots[0])
 
 
 class Session:
@@ -117,12 +140,22 @@ def main():
     def step(name):
         results.append(name); print("ok  ", name, flush=True)
 
-    def fake_job(remote_id):
+    def fake_jobs():
         nonlocal fake
         fake = admin.call("GET", "/api/admin/fake-printer")
-        found = [j for j in fake["jobs"] if j["id"] == remote_id]
-        check(len(found) == 1, "Fake Printer has no job %s" % remote_id, jobs=[j["id"] for j in fake["jobs"]])
-        return found[0]
+        return {j["id"]: j for j in fake["jobs"]}
+
+    def release(job_id, queued):
+        """Release a held job; it must send exactly one job, to the simulator, and nothing before that."""
+        current = set(fake_jobs())
+        check(current == queued, "the Fake Printer received a job before release", expected=sorted(queued), actual=sorted(current))
+        released = user.call("POST", "/api/jobs/%s/release?printerId=%s" % (job_id, printer))
+        check(isinstance(released.get("ippJobId"), int) and released["printerId"] == printer and released["ippUri"] == target,
+              "release did not submit to the Fake Printer", job=released)
+        jobs = fake_jobs()
+        check(set(jobs) - queued == {released["ippJobId"]} and queued <= set(jobs), "release did not send exactly one job",
+              before=sorted(queued), after=sorted(jobs), ippJobId=released["ippJobId"])
+        return jobs[released["ippJobId"]]
 
     def wait_for(job_id, status):
         deadline = time.monotonic() + SETTLE
@@ -136,18 +169,23 @@ def main():
         admin.login(os.environ["PRINTLE_BOOTSTRAP_ADMIN_EMAIL"], os.environ["PRINTLE_BOOTSTRAP_ADMIN_PASSWORD"])
         user_email = os.environ["BOMBADIL_USER_EMAIL"]
         user.login(user_email, os.environ["BOMBADIL_USER_PASSWORD"])
-        check(admin.call("GET", "/api/admin/fake-printer")["enabled"] is True, "Fake Printer is not enabled")
+        simulator = admin.call("GET", "/api/admin/fake-printer")
+        check(simulator["enabled"] is True, "Fake Printer is not enabled")
+        check(isinstance(simulator["path"], str) and SIMULATOR_PATH.fullmatch(simulator["path"]), "unexpected Fake Printer path", path=simulator["path"])
+        target = SIMULATOR + simulator["path"]
+        # Identify the printer by its exact simulator URI, and refuse to print if anything else is registered.
         printers = user.call("GET", "/api/printers")
-        fakes = [p for p in printers if p["name"] == "Fake Printer"]
-        check(len(fakes) == 1, "expected exactly one Fake Printer", printers=[p["name"] for p in printers])
-        printer = fakes[0]["id"]
-        before = len(admin.call("GET", "/api/admin/fake-printer")["jobs"])
-        step("signed in; Fake Printer %s registered" % printer)
+        check(len(printers) == 1 and printers[0].get("ippUri") == target, "the only printer must be the Fake Printer at " + target,
+              printers=[{"name": p.get("name"), "ippUri": p.get("ippUri")} for p in printers])
+        printer = printers[0]["id"]
+        before = len(simulator["jobs"])
+        step("signed in; the only printer is the Fake Printer at %s" % target)
 
         # 1. Invalid settings are refused at upload and never reach the printer.
         for fields in ({"copies": 0}, {"copies": 101}, {"pages": "9"}, {"pages": "3-2"}):
             user.upload("bad.pdf", source, expect=(400,), **fields)
-        check(len(admin.call("GET", "/api/admin/fake-printer")["jobs"]) == before, "a rejected upload reached the Fake Printer")
+        queued = set(fake_jobs())
+        check(len(queued) == before, "a rejected upload reached the Fake Printer")
         step("copies 0/101 and pages 9/3-2 rejected with 400; nothing queued")
 
         # 2. Copies, colour, duplex and a page range reach the queued IPP job and the delivered document.
@@ -155,15 +193,14 @@ def main():
         check(held["status"] == "HELD" and held["pages"] == 3 and held["copies"] == 3 and held["pageRange"] == "2-4"
               and held["colorMode"] == "COLOR" and held["duplexMode"] == "TWO_SIDED_SHORT_EDGE", "held job does not match the request", job=held)
         step("upload held: 3 of 5 pages, 3 copies, colour, short-edge duplex")
-        released = user.call("POST", "/api/jobs/%s/release?printerId=%s" % (held["id"], printer))
-        check(isinstance(released.get("ippJobId"), int) and released["printerId"] == printer, "release did not submit to the Fake Printer", job=released)
-        remote = fake_job(released["ippJobId"])
+        remote = release(held["id"], queued)
+        queued.add(remote["id"])
         expected = {"copies": 3, "sides": "two-sided-short-edge", "print-color-mode": "color",
                     "requesting-user-name": user_email, "document-format": "application/pdf"}
         actual = {name: attribute(remote, name) for name in expected}
         check(actual == expected, "IPP job attributes differ", expected=expected, actual=actual)
         check(remote["document"] and remote["document"]["pages"] == 3, "delivered document is not the 3-page selection", document=remote["document"])
-        step("Fake Printer job %d: copies=3, sides=two-sided-short-edge, print-color-mode=color, 3-page PDF" % remote["id"])
+        step("held upload sent nothing; release sent exactly job %d: copies=3, sides=two-sided-short-edge, print-color-mode=color, 3-page PDF" % remote["id"])
 
         stored_cmd = os.environ.get("PRINT_FLOW_JOB_DIR_CMD")
         if stored_cmd:
@@ -178,8 +215,8 @@ def main():
             check(len(matches) == 1, "no stored job file has the SHA-256 the Fake Printer received", sha256=remote["document"]["sha256"])
             with open(os.path.join(artifacts, "delivered-selection.pdf"), "wb") as f: f.write(matches[0])
             widths = page_widths(matches[0])
-            check(widths == [202, 203, 204], "delivered pages are not 2-4 of the source", widths=widths)
-            step("delivered PDF (sha256 %s…) is pages 2, 3, 4 of the source" % remote["document"]["sha256"][:12])
+            check(widths == [202, 203, 204], "delivered pages are not 2, 3, 4 of the source, in order", widths=widths)
+            step("delivered PDF (sha256 %s…) is pages 2, 3, 4 of the source, in order" % remote["document"]["sha256"][:12])
 
         admin.call("PUT", "/api/admin/fake-printer/jobs/%d" % remote["id"], b'{"state":"completed"}', "application/json", expect=(204,))
         done = wait_for(held["id"], "COMPLETED")
@@ -189,8 +226,7 @@ def main():
         # 3. Defaults: one copy, monochrome, one-sided, all pages; a printer failure shows as ABORTED.
         plain = user.upload("print-flow-defaults.pdf", source)
         check(plain["status"] == "HELD" and plain["pages"] == SOURCE_PAGES and plain["copies"] == 1, "default upload is wrong", job=plain)
-        released = user.call("POST", "/api/jobs/%s/release?printerId=%s" % (plain["id"], printer))
-        remote = fake_job(released["ippJobId"])
+        remote = release(plain["id"], queued)
         expected = {"copies": 1, "sides": "one-sided", "print-color-mode": "monochrome", "requesting-user-name": user_email}
         actual = {name: attribute(remote, name) for name in expected}
         check(actual == expected, "default IPP job attributes differ", expected=expected, actual=actual)

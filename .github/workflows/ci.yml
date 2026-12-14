@@ -45,6 +45,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      - run: test/print-flow/selftest.sh
       - run: test/print-flow/run.sh
         env:
           PRINT_FLOW_ARTIFACTS: ${{ runner.temp }}/print-flow

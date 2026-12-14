@@ -39,7 +39,8 @@ cleanup() {
     if [ "${PRINT_FLOW_KEEP:-}" = 1 ]; then
       echo "Stack left running on http://127.0.0.1:$port; remove it with: docker compose -p $project down -v" >&2
     else
-      "${compose[@]}" down -v --remove-orphans >/dev/null 2>&1 || echo "Could not remove Compose project $project" >&2
+      "${compose[@]}" down -v --remove-orphans >/dev/null 2>&1 \
+        || { echo "Could not remove Compose project $project" >&2; if [ "$status" -eq 0 ]; then status=1; fi; }
     fi
   fi
   if [ "$status" -ne 0 ] || [ -n "$keep_artifacts" ]; then echo "Print-flow artifacts: $artifacts" >&2; else rm -rf "$artifacts"; fi
@@ -47,24 +48,33 @@ cleanup() {
 }
 trap cleanup EXIT
 
+fail() { echo "$*" >&2; exit 1; }
 # The project name is new, but check anyway so this can never take over (or later delete) another stack.
+# Every Docker query must succeed: a failed query is not an empty answer.
 label="label=com.docker.compose.project=$project"
-if [ -n "$("${compose[@]}" ps -aq)$(docker volume ls -q --filter "$label")$(docker network ls -q --filter "$label")" ]; then
-  echo "Compose project $project already exists" >&2; exit 1
-fi
+existing=$("${compose[@]}" ps -aq) || fail "Could not check whether Compose project $project exists"
+vols=$(docker volume ls -q --filter "$label") || fail "Could not check whether Compose project $project exists"
+nets=$(docker network ls -q --filter "$label") || fail "Could not check whether Compose project $project exists"
+[ -z "$existing$vols$nets" ] || fail "Compose project $project already exists"
 started=1
 echo "Starting printLe ($project on 127.0.0.1:$port)…"
 "${compose[@]}" up -d --build --wait --wait-timeout 600 >"$artifacts/compose-up.log" 2>&1 \
   || { tail -50 "$artifacts/compose-up.log" >&2; exit 1; }
 
-# Refuse to run unless the stack really is isolated: Fake Printer on, server on internal networks only.
-server=$("${compose[@]}" ps -q server)
-docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$server" | grep -qx 'PRINTLE_FAKE_PRINTER=true' \
-  || { echo "The server does not run the Fake Printer" >&2; exit 1; }
-for net in $(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' "$server"); do
-  [ "$(docker network inspect -f '{{.Internal}}' "$net")" = true ] \
-    || { echo "The server can reach the outside network $net" >&2; exit 1; }
+# Refuse to seed or print unless the stack really is isolated: Fake Printer on, server on internal
+# networks only, and the port we talk to is this project's web container.
+server=$("${compose[@]}" ps -q server) || fail "Could not find the server container"
+[[ "$server" =~ ^[0-9a-f]{12,64}$ ]] || fail "Expected one server container, got: $server"
+env=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$server") || fail "Could not inspect the server container"
+grep -qx 'PRINTLE_FAKE_PRINTER=true' <<<"$env" || fail "The server does not run the Fake Printer"
+networks=$(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' "$server") || fail "Could not inspect the server's networks"
+[ -n "${networks// /}" ] || fail "The server container has no networks to check"
+for net in $networks; do
+  internal=$(docker network inspect -f '{{.Internal}}' "$net") || fail "Could not inspect network $net"
+  [ "$internal" = true ] || fail "The server can reach the outside network $net"
 done
+published=$("${compose[@]}" port web 80) || fail "Could not read the web container's port"
+[ "$published" = "127.0.0.1:$port" ] || fail "127.0.0.1:$port is not Compose project $project's web port (got: $published)"
 
 "$root/test/bombadil/seed.sh" "http://127.0.0.1:$port"
 # Lets check.py compare the server's stored job file with what the Fake Printer received.
