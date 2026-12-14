@@ -19,3 +19,4 @@ With `PRINTLE_SIMPLE_MODE=true`, visitors who aren't signed in act as one shared
 - Run `npm --prefix web run lint` after frontend changes. It uses Oxlint with `@shadcn/lint` rules in `web/.oxlintrc.json`.
 - `npm --prefix web run build` checks TypeScript and builds the app. `npm --prefix web test` runs Vitest.
 - Run `mvn -f server/pom.xml verify` for backend checks. No dedicated Java or Python linter is configured.
+- `test/print-flow/run.sh` runs the end-to-end print check against the Fake Printer in Docker (CI job `print-flow`).
