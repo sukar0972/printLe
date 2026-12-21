@@ -1,13 +1,46 @@
 name: printle
 services:
+  credentials:
+    image: postgres:17-alpine
+    network_mode: none
+    environment:
+      PASSWORD: ${PRINTLE_DATABASE_PASSWORD:-}
+    volumes: [db_credentials:/credentials, postgres_data:/existing:ro]
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        file=/credentials/spring.datasource.password
+        if [ -s "$$file" ]; then
+          if [ -n "$$PASSWORD" ] && [ "$$PASSWORD" != "$$(cat "$$file")" ]; then
+            echo "Database password changed. Restore the original PRINTLE_DATABASE_PASSWORD." >&2
+            exit 1
+          fi
+          exit 0
+        fi
+        if [ -f /existing/PG_VERSION ] && [ -z "$$PASSWORD" ]; then
+          echo "Existing database detected. Restore db_credentials or set the original PRINTLE_DATABASE_PASSWORD." >&2
+          exit 1
+        fi
+        umask 077
+        if [ -n "$$PASSWORD" ]; then
+          printf '%s' "$$PASSWORD" > "$$file.tmp"
+        else
+          od -An -N32 -tx1 /dev/urandom | tr -d ' \n' > "$$file.tmp"
+          test "$$(wc -c < "$$file.tmp")" -eq 64
+        fi
+        chown 10001 "$$file.tmp"
+        chmod 400 "$$file.tmp"
+        mv "$$file.tmp" "$$file"
   postgres:
     image: postgres:17-alpine
     restart: unless-stopped
     environment:
       POSTGRES_DB: printle
       POSTGRES_USER: printle
-      POSTGRES_PASSWORD: ${PRINTLE_DATABASE_PASSWORD:?Set PRINTLE_DATABASE_PASSWORD in .env}
-    volumes: [postgres_data:/var/lib/postgresql/data]
+      POSTGRES_PASSWORD_FILE: /credentials/spring.datasource.password
+    depends_on:
+      credentials: { condition: service_completed_successfully }
+    volumes: [postgres_data:/var/lib/postgresql/data, db_credentials:/credentials:ro]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U printle -d printle"]
       interval: 5s
@@ -20,15 +53,19 @@ services:
     environment:
       PRINTLE_DATABASE_URL: jdbc:postgresql://postgres:5432/printle
       PRINTLE_DATABASE_USER: printle
-      PRINTLE_DATABASE_PASSWORD: ${PRINTLE_DATABASE_PASSWORD}
-      PRINTLE_BOOTSTRAP_ADMIN_EMAIL: ${PRINTLE_BOOTSTRAP_ADMIN_EMAIL}
-      PRINTLE_BOOTSTRAP_ADMIN_PASSWORD: ${PRINTLE_BOOTSTRAP_ADMIN_PASSWORD:?Set PRINTLE_BOOTSTRAP_ADMIN_PASSWORD in .env}
+      SPRING_CONFIG_IMPORT: configtree:/credentials/
+      PRINTLE_BOOTSTRAP_ADMIN_EMAIL: ${PRINTLE_BOOTSTRAP_ADMIN_EMAIL:-admin@printle.local}
+      PRINTLE_BOOTSTRAP_ADMIN_PASSWORD: ${PRINTLE_BOOTSTRAP_ADMIN_PASSWORD:-}
       PRINTLE_DEFAULT_MONTHLY_PAGE_QUOTA: ${PRINTLE_DEFAULT_MONTHLY_PAGE_QUOTA:-100}
+      PRINTLE_QUOTA_TIMEZONE: ${PRINTLE_QUOTA_TIMEZONE:-UTC}
+      PRINTLE_HELD_JOB_TTL: ${PRINTLE_HELD_JOB_TTL:-24h}
+      PRINTLE_COMPLETED_JOB_RETENTION: ${PRINTLE_COMPLETED_JOB_RETENTION:-720h}
+      PRINTLE_FAILED_JOB_RETENTION: ${PRINTLE_FAILED_JOB_RETENTION:-168h}
       PRINTLE_STORAGE_PATH: /var/lib/printle/jobs
       PRINTLE_SECURE_COOKIES: ${PRINTLE_SECURE_COOKIES:-false}
       PRINTLE_SIMPLE_MODE: ${PRINTLE_SIMPLE_MODE:-false}
       PRINTLE_TRUSTED_PROXIES: web
-    volumes: [job_data:/var/lib/printle/jobs]
+    volumes: [job_data:/var/lib/printle/jobs, db_credentials:/credentials:ro]
     depends_on:
       postgres: { condition: service_healthy }
     healthcheck:
@@ -54,6 +91,7 @@ services:
     networks: [edge, backend]
 
 volumes:
+  db_credentials:
   postgres_data:
   job_data:
 networks:

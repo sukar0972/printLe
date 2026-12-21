@@ -36,9 +36,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: cp .env.example .env
       - run: docker compose config --quiet
-      - run: docker compose build
+      - run: docker compose up -d --build --wait
+      - run: bash test/first-run.sh
+      - run: docker compose down -v
+        if: always()
   print-flow:
     # Upload → hold → release → Fake Printer → completion on a throwaway Compose stack. No real printer.
     runs-on: ubuntu-latest

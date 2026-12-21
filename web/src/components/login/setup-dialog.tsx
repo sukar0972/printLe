@@ -53,7 +53,7 @@ export function SetupDialog({ onComplete, preview = false }: { onComplete: () =>
     setError('')
     try {
       if (preview) return
-      await api.completeSetup({ email, displayName: name, password })
+      await api.completeSetup({ setupCode: String(data.get('setupCode')).trim(), email, displayName: name, password })
       await api.login(email, password)
       await onComplete()
     } catch (e) {
@@ -70,6 +70,13 @@ export function SetupDialog({ onComplete, preview = false }: { onComplete: () =>
           <h2 className="text-lg font-semibold tracking-tight">Create admin account</h2>
           <p className="text-muted-foreground m-0 text-sm">
             The first account is the instance admin. You can add other people after you sign in.
+          </p>
+        </div>
+        <div className="grid gap-2">
+          <Label htmlFor="setup-code">Setup code</Label>
+          <TextField id="setup-code" name="setupCode" autoComplete="off" required aria-describedby="setup-help" />
+          <p id="setup-help" className="text-muted-foreground m-0 text-sm">
+            Run <code>docker compose logs server</code> and copy the latest setup code.
           </p>
         </div>
         <div className="grid gap-2">

@@ -44,7 +44,10 @@ test('shows a compact getting-started dialog when setup is required', async () =
     }
     if (url.endsWith('/api/auth/setup') && options?.method !== 'POST') return json({ required: true })
     if (url.endsWith('/api/auth/csrf')) return json({ token: 'csrf' })
-    if (url.endsWith('/api/auth/setup') && options?.method === 'POST') return new Response(null, { status: 204 })
+    if (url.endsWith('/api/auth/setup') && options?.method === 'POST') {
+      expect(JSON.parse(String(options.body)).setupCode).toBe('sample-code')
+      return new Response(null, { status: 204 })
+    }
     if (url.endsWith('/api/auth/login')) { signedIn = true; return json({ authenticated: true }) }
     if (url.endsWith('/api/jobs/quota')) return json({ limit: 100, used: 0, pending: 0, remaining: 100, exempt: false })
     if (url.endsWith('/api/jobs')) return json([])
@@ -53,6 +56,7 @@ test('shows a compact getting-started dialog when setup is required', async () =
   render(<App />)
   const setup = await screen.findByRole('region', { name: 'Getting started' })
   expect(screen.getByRole('heading', { name: 'Create admin account' })).toBeInTheDocument()
+  await userEvent.type(within(setup).getByLabelText('Setup code'), 'sample-code')
   await userEvent.type(within(setup).getByLabelText('Name'), 'Alex Rivera')
   await userEvent.type(within(setup).getByLabelText('Email'), 'alex@printle.local')
   await userEvent.type(within(setup).getByLabelText('Password'), 'long-enough-pass')

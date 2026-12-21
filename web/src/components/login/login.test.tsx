@@ -45,6 +45,7 @@ test('shows the getting-started dialog in the setup preview', () => {
   const setup = screen.getByRole('region', { name: 'Getting started' })
   expect(screen.getByRole('heading', { name: 'Getting started' })).toBeInTheDocument()
   expect(screen.getByRole('heading', { name: 'Create admin account' })).toBeInTheDocument()
+  expect(within(setup).getByLabelText('Setup code')).toHaveAccessibleDescription(/docker compose logs server/)
   expect(within(setup).getByText('Add your printer')).toBeInTheDocument()
   expect(within(setup).getByText('Choose who can sign up')).toBeInTheDocument()
 })

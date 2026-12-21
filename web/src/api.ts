@@ -74,7 +74,7 @@ export const api = {
   setup: () => request<{ required: boolean; signup?: SignupMode }>('/api/auth/setup'),
   signup: (body: { email: string; displayName: string; password: string }) =>
     request<void>('/api/auth/signup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
-  completeSetup: (body: { email: string; displayName: string; password: string }) =>
+  completeSetup: (body: { setupCode: string; email: string; displayName: string; password: string }) =>
     request<void>('/api/auth/setup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
   login: async (email: string, password: string) => {
     const body = new URLSearchParams({ email, password })

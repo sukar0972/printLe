@@ -2,7 +2,13 @@
 
 ## First sign-in
 
-To create the administrator automatically, set `PRINTLE_BOOTSTRAP_ADMIN_EMAIL` and a unique `PRINTLE_BOOTSTRAP_ADMIN_PASSWORD` of at least 12 characters before the first start. To create it in the browser, keep the example password placeholder. Compose rejects a blank value.
+On a new install, Compose generates a database password and stores it in the `db_credentials` volume. Keep this volume with `postgres_data` when moving an installation. Running `docker compose down -v` deletes your data.
+
+Open printLe and enter the latest **First administrator setup code** from `docker compose logs server`. The code changes if the server restarts before setup and stops working once an account exists. Keep the logs private.
+
+For optional settings, create `.env` next to `compose.yaml` using [the example](../.env.example). To provision the administrator automatically, set `PRINTLE_BOOTSTRAP_ADMIN_EMAIL` and a unique `PRINTLE_BOOTSTRAP_ADMIN_PASSWORD` of at least 12 characters before first start.
+
+**Upgrades:** Keep the original `PRINTLE_DATABASE_PASSWORD` in `.env` during the first upgrade. Compose saves it in the credentials volume. After a successful upgrade, you can remove this setting from `.env`. A different value blocks startup. Restore the original value or remove the setting to use the saved password.
 
 After the administrator signs in for the first time, a setup wizard walks through:
 

@@ -31,6 +31,7 @@ public class AuthController {
     private final SessionRegistry sessions;
     @org.springframework.beans.factory.annotation.Autowired private io.printle.config.InstanceSettingsService settings;
     @org.springframework.beans.factory.annotation.Value("${printle.fake-printer:false}") private boolean fakePrinter;
+    @org.springframework.beans.factory.annotation.Autowired private io.printle.config.BootstrapData bootstrap;
     public AuthController(AppUserRepository users, UserGroupRepository groups, PasswordEncoder passwords, AuditService audit, SessionRegistry sessions) {
         this.users = users; this.groups = groups; this.passwords = passwords; this.audit = audit; this.sessions = sessions;
     }
@@ -69,6 +70,8 @@ public class AuthController {
         var everyone = groups.findByNameForUpdate("Everyone").orElseThrow();
         if (users.count() > 0) throw new ResponseStatusException(HttpStatus.CONFLICT, "An administrator already exists");
         if (io.printle.guest.GuestAccess.isGuest(request.email())) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, io.printle.guest.GuestAccess.RESERVED_MESSAGE);
+        if (!bootstrap.acceptsSetupCode(request.setupCode()))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Enter the latest setup code from the server logs");
         var admin = users.save(new AppUser(request.email(), request.displayName(), passwords.encode(request.password()), Role.ADMIN));
         everyone.addMember(admin);
         audit.record(admin, "SETUP_ADMIN", "USER", admin.getId().toString(), "First-run administrator");
@@ -108,6 +111,6 @@ public class AuthController {
         });
     }
     public record PasswordChange(@NotBlank String currentPassword, @NotBlank @Size(min=12, max=128) String newPassword) {}
-    public record SetupRequest(@NotBlank @Email String email, @NotBlank @Size(min=1, max=80) String displayName, @NotBlank @Size(min=12, max=128) String password) {}
+    public record SetupRequest(@NotBlank @Email String email, @NotBlank @Size(min=1, max=80) String displayName, @NotBlank @Size(min=12, max=128) String password, String setupCode) {}
     public record UserView(String id, String email, String displayName, String role, boolean passwordChangeRequired, boolean fakePrinter, boolean setupRequired, boolean guest) {}
 }

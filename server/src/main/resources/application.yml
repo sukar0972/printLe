@@ -34,7 +34,7 @@ printle:
   simple-mode: ${PRINTLE_SIMPLE_MODE:false}
   storage-path: ${PRINTLE_STORAGE_PATH:./data/jobs}
   bootstrap-admin-email: ${PRINTLE_BOOTSTRAP_ADMIN_EMAIL:admin@printle.local}
-  bootstrap-admin-password: ${PRINTLE_BOOTSTRAP_ADMIN_PASSWORD:change-me-now}
+  bootstrap-admin-password: ${PRINTLE_BOOTSTRAP_ADMIN_PASSWORD:}
   default-monthly-page-quota: ${PRINTLE_DEFAULT_MONTHLY_PAGE_QUOTA:100}
   quota-timezone: ${PRINTLE_QUOTA_TIMEZONE:UTC}
   held-job-ttl: ${PRINTLE_HELD_JOB_TTL:24h}
