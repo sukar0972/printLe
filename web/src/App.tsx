@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button'
 import { MetricStripSkeleton, Skeleton, TableRowsSkeleton } from '@/components/ui/skeleton'
 import { PageActiveContext } from '@/hooks/page-active'
 import { accessiblePage, parsePage, type Page } from '@/lib/navigation'
+import { isDemo } from '@/lib/demo'
 import { previewQuota } from '@/lib/preview-data'
 import { GuestPrinting, Queue } from '@/pages/queue'
 import { usePreview, useSidebar, useTheme } from '@/hooks/app'
@@ -24,6 +25,7 @@ const SetupWizard = lazy(() => import('@/components/setup-wizard').then(m => ({ 
 const previewUser: CurrentUser = { id: 'preview', email: 'alex@printle.local', displayName: 'Alex Rivera', role: 'ADMIN' }
 export default function App() {
   const preview = usePreview()
+  const [tour, setTour] = useState(false)
   const [user, setUser] = useState<CurrentUser | null>()
   const [sessionNotice, setSessionNotice] = useState('')
   const [signingIn, setSigningIn] = useState(false)
@@ -80,8 +82,8 @@ export default function App() {
         } satisfies SidebarNavGroup]
       : []),
   ]
-  return <AppShell
-      banner={preview.on ? <PreviewBanner /> : undefined}
+  const shell = <AppShell
+      banner={preview.on && !isDemo ? <PreviewBanner /> : undefined}
       open={!sidebar.collapsed}
       onOpenChange={(open) => sidebar.setCollapsed(!open)}
       sidebar={<AppSidebarBody
@@ -92,7 +94,7 @@ export default function App() {
         quota={quota}
         onProfile={() => setPage('profile')}
         theme={theme}
-        onSignOut={() => preview.on ? (location.hash = '') : api.logout().then(() => { setSessionNotice(''); return api.me().then(setUser) }).catch(() => setUser(null))}
+        onSignOut={() => isDemo ? location.reload() : preview.on ? (location.hash = '') : api.logout().then(() => { setSessionNotice(''); return api.me().then(setUser) }).catch(() => setUser(null))}
         renderIcon={(name) => <NavIcon name={name} />}
         brandMark={<PrintleMark className="logo-mark" />}
       />}
@@ -100,7 +102,11 @@ export default function App() {
             <div><span className="mobile-brand">printLe</span><strong>{pageTitle(page)}</strong></div>
             <span className="role-badge">{user.role.toLowerCase()}</span>
       </>}
-      notice={user.passwordChangeRequired ? <div className="security-notice">Your password is temporary. Change it on My profile.</div> : undefined}
+      notice={isDemo ? <div className="bg-muted text-foreground flex flex-wrap items-center gap-x-4 gap-y-1 px-5 py-2 text-sm">
+        <span className="mr-auto"><strong>Live demo</strong> · Sample data only. Refresh to reset.</span>
+        <button className="cursor-pointer underline underline-offset-4" onClick={() => setTour(true)}>Try setup</button>
+        <a className="underline underline-offset-4" href="https://github.com/sukar0972/printLe#quick-start">Get printLe</a>
+      </div> : user.passwordChangeRequired ? <div className="security-notice">Your password is temporary. Change it on My profile.</div> : undefined}
     >
           <KeepAlive page="queue" current={page}><Queue preview={preview.on} organized /></KeepAlive>
           <KeepAlive page="profile" current={page}><Profile user={user} preview={preview.on} /></KeepAlive>
@@ -109,6 +115,11 @@ export default function App() {
           {(user.role === 'ADMIN' || user.role === 'MANAGER' || preview.on) && <KeepAlive page="users-reports" current={page}><UsersReports preview={preview.on} /></KeepAlive>}
           {(user.role === 'ADMIN' || preview.on) && <KeepAlive page="settings" current={page}><SettingsPage user={user} preview={preview.on} /></KeepAlive>}
     </AppShell>
+  if (!isDemo) return shell
+  return <>
+    {tour && <PageLoadBoundary><Suspense fallback={<BootSkeleton />}><SetupWizard preview onDone={() => { setPage('queue'); setTour(false) }} /></Suspense></PageLoadBoundary>}
+    <div hidden={tour}>{shell}</div>
+  </>
 }
 function storedPage(preview: boolean): Page {
   if (preview || typeof localStorage === 'undefined') return 'queue'

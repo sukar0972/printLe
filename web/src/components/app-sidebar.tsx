@@ -1,3 +1,4 @@
+import { isDemo } from '@/lib/demo'
 import { EllipsisVertical, LogOut, Monitor, Moon, Sun, UserRound } from 'lucide-react'
 import type { ReactNode } from 'react'
 import {
@@ -187,7 +188,7 @@ function NavUser({
             <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={onSignOut}>
               <LogOut className="size-4" />
-              Sign out
+              {isDemo ? 'Reset demo' : 'Sign out'}
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>

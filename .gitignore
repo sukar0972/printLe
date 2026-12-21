@@ -19,3 +19,4 @@ npm-debug.log*
 # Local Cursor tools and temporary uploads
 /.cursor/
 /.cursor-upload/
+/web/dist-demo/

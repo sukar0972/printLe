@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
+import { isDemo } from '@/lib/demo'
 
 type Theme = 'light' | 'dark' | 'system'
 function parsePreviewHash(hash = typeof location === 'undefined' ? '' : location.hash) {
-  return { on: hash.startsWith('#preview') }
+  return { on: isDemo || hash.startsWith('#preview') }
 }
 export function usePreview() {
   const [preview, setPreview] = useState(() => parsePreviewHash())
