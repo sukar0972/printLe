@@ -7,8 +7,7 @@ This file tracks the work required to turn the current prototype into a dependab
 - printLe is a self-hosted web print queue.
 - The backend stays on Java and Spring Boot with PostgreSQL.
 - Docker Compose is the standard installation path.
-- CUPS will run in the printLe stack instead of using an existing host installation.
-- CUPS and a narrow print-node sidecar are part of the development stack; production hardening and physical-printer enrollment remain.
+- The current stack prints directly over IPP and IPPS. Full CUPS integration is planned through a dedicated CUPS service and a print-node sidecar.
 - USB printers must be identified by stable device attributes. Bus and device numbers are discovery hints, not printer identities.
 - AirPrint and ordinary operating-system `Ctrl+P` printing are out of scope for now.
 - Local accounts are supported. Enterprise SSO is optional and chosen by each installation.
@@ -22,7 +21,7 @@ This file tracks the work required to turn the current prototype into a dependab
 - Manual duplex is required for printers without duplex hardware: print odd pages, wait for a confirmed stack flip, then print even pages. It is a first-class job mode, not a fallback we might skip.
 - Forced grayscale means the printer is instructed to print monochrome (`print-color-mode=monochrome` or the CUPS equivalent). A color PDF must still come out black and white. Do not rewrite PDF pixels to get there; that printed blank pages in v1.0. If the printer ignores or substitutes the color mode, treat that as failure, not success.
 - Visual language follows the Flow shadcn look (near-black on off-white, Geist, 10px radii, light and dark). Details are in `docs/DESIGN.md`. Steal the look, not the Astro landing-page template.
-- Enterprises may eventually pay for enterprise-only capabilities. The core licensing model has not been selected.
+- Enterprises may eventually pay for enterprise-only capabilities. The core is licensed under the [MIT License](LICENSE).
 
 ## What exists today
 
@@ -42,8 +41,8 @@ The current codebase already has:
 - A React and Vite frontend
 - Working queue, printer, user, group, report, and settings screens
 - Dockerfiles, Docker Compose, health checks, persistent volumes, and CI checks
-- Production/internal CUPS and print-node services plus a development fleet covering success, delay, cancel, abort, hold, stop, color, monochrome, simplex, duplex, jam, and offline behavior
-- An authenticated, idempotent print-node API with discovery, CUPS job correlation, native IPP state polling, cancellation, web release, retry, and manual odd/flip/even control
+- Direct IPP and IPPS delivery, printer discovery, job status polling, cancellation, web release and retry
+- A built-in Fake Printer for testing IPP delivery and job states without hardware
 - Immutable estimated cost accounting, CSV usage reports, configurable quotas/restrictions/retention, health diagnostics, and coordinated backup tooling
 
 The next release work is concentrated in frontend decomposition and browser automation, physical-device enrollment and driver validation, OIDC/email, observability, rate limiting, secrets, and hardware/upgrade testing.
@@ -112,6 +111,7 @@ The deleted Node app was an immediate IPP print client, not a queue. Full notes 
 
 ### Print-job lifecycle
 
+- Add QR code printing so users can scan a printer's code to upload a PDF or release their own held job from a phone.
 - Replace ad hoc status changes with a documented state machine.
 - Before CUPS submission, printLe owns `HELD` and `EXPIRED`. Manual duplex also needs the printLe-owned `AWAITING_FLIP` coordination state between its two physical submissions.
 - After submission, preserve the IPP states without aliases: `PENDING`, `PENDING_HELD`, `PROCESSING`, `PROCESSING_STOPPED`, `CANCELED`, `ABORTED`, and `COMPLETED`. Store `job-state-reasons` separately and do not collapse `CANCELED` into `ABORTED` or assume every `COMPLETED` job was warning-free.
@@ -406,7 +406,7 @@ A release is not ready until:
 
 ## Licensing and commercial work
 
-- Choose the open-source or source-available license before accepting external contributions.
+- [x] License printLe under the [MIT License](LICENSE).
 - Review the licenses of CUPS, printer drivers, container images, frontend packages, and any copied entrypoint scripts.
 - Decide whether printLe uses an open-core model, a commercial license, paid support, or hosted fleet management.
 - Keep paid entitlement checks out of the physical print path so a licensing outage cannot strand a customer's printer.
@@ -448,10 +448,10 @@ Leaving these out keeps the first useful product focused: submit a PDF in the br
 
 1. ~~Add printer records, capability lookup, ACL enforcement, and queue selection at release.~~ Implemented against the mock fleet.
 2. Harden print-node recovery and add stable udev/libusb matching for physical USB devices.
-3. ~~Add CUPS cancellation/retry and exercise mock failure queues.~~ Implemented; retain this as a Compose regression gate.
+3. Extend cancellation and retry to CUPS queues and test printer failures in Compose.
 4. ~~Add administrator quota adjustments and expose quota/retention settings in the UI.~~ Implemented.
 5. Harden local authentication, then add optional Authentik-compatible OIDC.
 6. ~~Add reporting, backups, diagnostics, and baseline browser security headers.~~ Implemented; upgrade tooling and deeper observability remain.
 7. Run hardware and upgrade testing before calling the project production-ready.
-8. Settle licensing and package enterprise features only after the core print path is dependable.
+8. Package enterprise features only after the core print path is dependable.
 9. After a stable 1.x release, reassess whether Scan to Email has enough user demand and compatible hardware to enter an active release plan.
