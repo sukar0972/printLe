@@ -134,12 +134,12 @@ public class JobService {
     public void cancel(String email, UUID id) {
         var job = ownedJob(email, id);
         if (job.getStatus() == JobStatus.HELD) {
-            job.cancelHeld(); quotas.settle(job, false); deletePayload(job);
+            job.cancelHeld(); quotas.settle(job, false); deletePayloadAfterCommit(job);
             audit.record(job.getOwner(), "JOB_CANCELED", "PRINT_JOB", id.toString(), job.getOriginalFilename());
             return;
         }
         if (job.getStatus() == JobStatus.AWAITING_FLIP) {
-            job.cancelHeld(); quotas.settlePrinted(job, oddImpressions(job)); deletePayload(job);
+            job.cancelHeld(); quotas.settlePrinted(job, oddImpressions(job)); deletePayloadAfterCommit(job);
             audit.record(job.getOwner(), "JOB_CANCELED", "PRINT_JOB", id.toString(), "Odd pages already printed");
             return;
         }
@@ -282,7 +282,7 @@ public class JobService {
         if (!Set.of(JobStatus.COMPLETED, JobStatus.CANCELED, JobStatus.ABORTED).contains(job.getStatus())) return;
         if (job.getStatus() != JobStatus.COMPLETED && "EVEN".equals(job.getManualPhase())) quotas.settlePrinted(job, oddImpressions(job));
         else quotas.settle(job, job.getStatus() == JobStatus.COMPLETED);
-        if (job.getStatus() != JobStatus.ABORTED) deletePayload(job);
+        if (job.getStatus() != JobStatus.ABORTED) deletePayloadAfterCommit(job);
         priceIfCompleted(job);
     }
 
@@ -428,10 +428,7 @@ public class JobService {
                 job.expire();
                 quotas.settle(job, false);
                 audit.record(job.getOwner(), "JOB_EXPIRED", "PRINT_JOB", id.toString(), job.getOriginalFilename());
-                TransactionSynchronizationManager.registerSynchronization(
-                    new TransactionSynchronization() {
-                        @Override public void afterCommit() { deletePayload(job); }
-                    });
+                deletePayloadAfterCommit(job);
             });
         }
     }
@@ -448,12 +445,15 @@ public class JobService {
         for (var id : jobs.findIdsByStatusInAndCompletedAtLessThan(statuses, cutoff)) {
             var job = jobs.findByIdForUpdate(id).orElse(null);
             if (job == null || !statuses.contains(job.getStatus()) || job.getCompletedAt() == null || !job.getCompletedAt().isBefore(cutoff)) continue;
-            deletePayload(job); quotaLedger.detachJob(job.getId()); jobs.delete(job);
+            deletePayloadAfterCommit(job); quotaLedger.detachJob(job.getId()); jobs.delete(job);
         }
     }
 
-    private void deletePayload(PrintJob job) {
-        try { Files.deleteIfExists(storage.resolve(job.getStorageKey())); } catch (IOException ignored) {}
+    private void deletePayloadAfterCommit(PrintJob job) {
+        Path payload = storage.resolve(job.getStorageKey());
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override public void afterCommit() { deleteQuietly(payload); }
+        });
     }
 
     private Instant monthStart(InstanceSettings policy) {

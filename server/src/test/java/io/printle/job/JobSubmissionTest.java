@@ -10,6 +10,8 @@ import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.SimpleTransactionStatus;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionSynchronizationUtils;
 import java.nio.file.*;
 import java.time.Instant;
 import java.util.*;
@@ -53,6 +55,17 @@ class JobSubmissionTest {
         when(jobs.findAllByIppJobIdIsNotNullAndStatusIn(any())).thenReturn(List.of());
     }
 
+    // Direct service calls bypass Spring's @Transactional proxy in these tests.
+    private void cancelAndCommit() {
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            service.cancel(email, job.getId());
+            TransactionSynchronizationUtils.triggerAfterCommit();
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+    }
+
     static DirectIppClient.Capabilities caps(List<String> modes) {
         return new DirectIppClient.Capabilities("Review", "", "ONLINE", true, true,
             List.of("one-sided"), List.of(), List.of(), modes, 10, List.of(2, 5, 6));
@@ -63,7 +76,7 @@ class JobSubmissionTest {
         when(ipp.prepare(anyString(), any(), anyString(), anyInt(), any(), any())).thenReturn(prepared);
         when(ipp.submit(eq(prepared), any())).thenAnswer(x -> {
             assertEquals(JobStatus.SUBMISSION_UNKNOWN, job.getStatus());
-            service.cancel(email, job.getId());
+            cancelAndCommit();
             assertEquals(JobStatus.CANCELED, job.getStatus());
             return new DirectIppClient.Submission(42, endpoint, "processing", "none");
         });
@@ -105,7 +118,7 @@ class JobSubmissionTest {
         var prepared = new DirectIppClient.PreparedSubmission(endpoint, null, true);
         when(ipp.prepare(anyString(), any(), anyString(), anyInt(), any(), any())).thenReturn(prepared);
         when(ipp.submit(eq(prepared), isNull())).thenAnswer(x -> {
-            service.cancel(email, job.getId());
+            cancelAndCommit();
             return new DirectIppClient.Submission(42, endpoint, "pending-held", "job-incoming");
         });
         assertEquals(JobStatus.CANCELED, service.release(email, job.getId(), printer.getId()).getStatus());
@@ -182,7 +195,7 @@ class JobSubmissionTest {
         manualJob();
         job.submittedManualOdd(41, JobStatus.COMPLETED, "none");
         job.beginDirectSubmission(UUID.randomUUID(), "EVEN");
-        service.cancel(email, job.getId());
+        cancelAndCommit();
         assertEquals(JobStatus.CANCELED, job.getStatus());
         verify(quotas).settlePrinted(job, 2);
     }

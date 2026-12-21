@@ -63,6 +63,33 @@ class JobExpiryIntegrationTest {
         mvc.perform(get("/api/jobs")).andExpect(status().isOk()).andExpect(jsonPath("$").isEmpty());
     }
 
+    @Test void cancellationDeletesPdfOnlyAfterCommit() throws Exception {
+        byte[] pdf;
+        try (var document = new PDDocument(); var output = new ByteArrayOutputStream()) {
+            document.addPage(new PDPage());
+            document.save(output);
+            pdf = output.toByteArray();
+        }
+        String owner = "admin@test.local";
+        var job = jobs.create(owner, new MockMultipartFile("file", "cancel.pdf", "application/pdf", pdf),
+            1, io.printle.job.ColorMode.MONOCHROME, io.printle.job.DuplexMode.ONE_SIDED, "");
+        Path payload = Path.of(System.getProperty("java.io.tmpdir"), "printle-tests", job.getStorageKey());
+        new TransactionTemplate(transactionManager).executeWithoutResult(tx -> {
+            jobs.cancel(owner, job.getId());
+            assertTrue(Files.exists(payload));
+            tx.setRollbackOnly();
+        });
+
+        assertEquals(JobStatus.HELD, jobs.find(job.getId()).getStatus());
+        assertArrayEquals(pdf, Files.readAllBytes(payload));
+        assertFalse(ledger.existsByJobIdAndEntryTypeAndAttempt(job.getId(), QuotaEntryType.RELEASE, job.getAttempt()));
+
+        jobs.cancel(owner, job.getId());
+        assertEquals(JobStatus.CANCELED, jobs.find(job.getId()).getStatus());
+        assertFalse(Files.exists(payload));
+        jobs.purgeRetainedJobs();
+    }
+
     @Test void doesNotExpireAJobReleasedAfterCandidateDiscovery() throws Exception {
         byte[] pdf;
         try (var document = new PDDocument(); var output = new ByteArrayOutputStream()) {
