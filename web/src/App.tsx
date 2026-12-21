@@ -31,7 +31,8 @@ export default function App() {
   const [signingIn, setSigningIn] = useState(false)
   const [quota, setQuota] = useState<Quota | undefined>(preview.on ? previewQuota : undefined)
   const [selectedPage, setPage] = useState<Page>(() => storedPage(preview.on))
-  const page = user ? accessiblePage(selectedPage === 'fake-printer' && !user.fakePrinter && !preview.on ? 'queue' : selectedPage, user.role) : selectedPage
+  const showFakePrinter = !isDemo && (user?.fakePrinter || preview.on)
+  const page = user ? accessiblePage(selectedPage === 'fake-printer' && !showFakePrinter ? 'queue' : selectedPage, user.role) : selectedPage
   const theme = useTheme()
   const sidebar = useSidebar()
   // Only someone who was signed in can have their session end; a first visit just shows sign-in.
@@ -75,7 +76,7 @@ export default function App() {
             ...((user.role === 'ADMIN' || preview.on) ? [
               { page: 'printers' as const, title: 'Printers', icon: 'printer' as const },
             ] : []),
-            ...((user.fakePrinter || preview.on) ? [{ page: 'fake-printer' as const, title: 'Fake Printer', icon: 'printer' as const }] : []),
+            ...(showFakePrinter ? [{ page: 'fake-printer' as const, title: 'Fake Printer', icon: 'printer' as const }] : []),
             { page: 'users-reports' as const, title: 'Users & Reports', icon: 'users' as const },
             ...((user.role === 'ADMIN' || preview.on) ? [{ page: 'settings' as const, title: 'Settings', icon: 'settings' as const }] : []),
           ],
@@ -111,7 +112,7 @@ export default function App() {
           <KeepAlive page="queue" current={page}><Queue preview={preview.on} organized /></KeepAlive>
           <KeepAlive page="profile" current={page}><Profile user={user} preview={preview.on} /></KeepAlive>
           {(user.role === 'ADMIN' || preview.on) && <KeepAlive page="printers" current={page}><PrinterAdmin preview={preview.on} /></KeepAlive>}
-          {(user.fakePrinter || preview.on) && <KeepAlive page="fake-printer" current={page}><FakePrinter preview={preview.on} onPrinters={() => setPage('printers')} /></KeepAlive>}
+          {showFakePrinter && <KeepAlive page="fake-printer" current={page}><FakePrinter preview={preview.on} onPrinters={() => setPage('printers')} /></KeepAlive>}
           {(user.role === 'ADMIN' || user.role === 'MANAGER' || preview.on) && <KeepAlive page="users-reports" current={page}><UsersReports preview={preview.on} /></KeepAlive>}
           {(user.role === 'ADMIN' || preview.on) && <KeepAlive page="settings" current={page}><SettingsPage user={user} preview={preview.on} /></KeepAlive>}
     </AppShell>

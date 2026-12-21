@@ -21,6 +21,7 @@ test('the standalone demo queues and prints a sample without a server', async ()
   const network = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Unexpected request'))
   render(<App />)
   await screen.findByText('Live demo')
+  expect(screen.queryByText('Fake Printer')).not.toBeInTheDocument()
   expect(document.querySelector('input[type=file]')).toBeNull()
   await userEvent.click(screen.getByRole('button', { name: 'Add to queue' }))
   const row = screen.getByRole('button', { name: 'Travel guide.pdf' }).closest('tr')!
