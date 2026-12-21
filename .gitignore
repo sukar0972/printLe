@@ -15,3 +15,7 @@ vite.config.d.ts
 data/
 *.log
 npm-debug.log*
+
+# Local Cursor tools and temporary uploads
+/.cursor/
+/.cursor-upload/
