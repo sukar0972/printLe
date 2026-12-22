@@ -1,3 +1,5 @@
+import { isDemo } from '@/lib/demo'
+
 export type CurrentUser = { id: string; email: string; displayName: string; role: 'ADMIN' | 'MANAGER' | 'USER'; passwordChangeRequired?: boolean; fakePrinter?: boolean; setupRequired?: boolean; guest?: boolean }
 export type Job = { id: string; filename: string; sizeBytes: number; pages: number; copies: number; colorMode: string; duplexMode: string; status: string; createdAt: string; ippJobId?: number; ippUri?: string; ippStateReasons?: string; submittedAt?: string; completedAt?: string; expiresAt?: string; printerId?: string; printerName?: string; estimatedCost?: number; costRateVersion?: number; pricedAt?: string; attempt: number; manualPhase?: string; pageRange?: string; oddIppJobId?: number; evenIppJobId?: number }
 export type Quota = { limit: number; used: number; pending: number; remaining: number | null; exempt: boolean }
@@ -43,6 +45,7 @@ async function csrf() {
 }
 
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+  if (isDemo) throw new Error('This action requires a self-hosted printLe server.')
   const method = (options.method ?? 'GET').toUpperCase()
   const headers = new Headers(options.headers)
   if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) headers.set('X-XSRF-TOKEN', await csrf())

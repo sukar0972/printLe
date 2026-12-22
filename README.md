@@ -4,6 +4,10 @@
 
 printLe is a self-hosted print queue. Upload a PDF from your phone or computer and print from your browser.
 
+**[Try the live demo](https://sukar0972.github.io/printLe/)** · [Quick start](#quick-start) · [Setup guide](docs/guide.md)
+
+Queue a sample PDF, release it to a simulated printer, or choose **Try setup**. No account or printer required. Refresh to reset the demo.
+
 ## Available now
 
 - Print directly to PDF-capable IPP and IPPS printers.
