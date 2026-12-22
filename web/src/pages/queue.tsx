@@ -1,5 +1,6 @@
+import { isDemo, samplePages } from '@/lib/demo'
 import { useQueueRefresh } from '@/hooks/use-queue-refresh'
-import { FormEvent, useCallback, useMemo, useState } from 'react'
+import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react'
 import type { ColumnDef, PaginationState, SortingState } from '@tanstack/react-table'
 import { useTable } from '@tanstack/react-table'
 import { BookOpen, Copy, FileText, Layers, Palette, Printer as PrinterIcon, X } from 'lucide-react'
@@ -90,8 +91,39 @@ export function Queue({ preview, organized = false, guest = false }: { preview: 
   }, [])
   const queueActive = usePageActive()
   const load = useQueueRefresh(fetchQueue, !preview && queueActive)
+  useEffect(() => {
+    if (!isDemo || !jobs.some(job => job.status === 'PROCESSING')) return
+    const timer = window.setTimeout(() => {
+      setJobs(current => current.map(job => {
+        if (job.status !== 'PROCESSING') return job
+        if (job.duplexMode === 'MANUAL' && job.pages > 1 && job.manualPhase !== 'EVEN')
+          return { ...job, status: 'AWAITING_FLIP', manualPhase: 'ODD' }
+        return { ...job, status: 'COMPLETED', completedAt: new Date().toISOString() }
+      }))
+    }, 2500)
+    return () => window.clearTimeout(timer)
+  }, [jobs])
+
   async function upload(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); if (preview) return
+    event.preventDefault()
+    if (isDemo) {
+      const form = new FormData(event.currentTarget)
+      const pageRange = String(form.get('pages') ?? '')
+      const pages = samplePages(pageRange)
+      if (!pages) { setError('Choose pages within the 12-page sample.'); return }
+      const copies = Number(form.get('copies'))
+      if (remaining !== null && pages * copies > remaining) { setError('This job exceeds your remaining pages.'); return }
+      const job: Job = {
+        id: String(Date.now()), filename: 'Travel guide.pdf', sizeBytes: 1450000, pages, pageRange,
+        copies, colorMode: String(form.get('colorMode')),
+        duplexMode: String(form.get('duplexMode')), status: 'HELD', attempt: 1, createdAt: new Date().toISOString(),
+      }
+      setJobs(current => [job, ...current])
+      setError('')
+      setNotice('Sample added. Choose Print to try a simulated printer.')
+      return
+    }
+    if (preview) return
     setBusy(true); setError(''); setLoadError(''); const element = event.currentTarget; const form = new FormData(element)
     try { const job = await api.upload(form); element.reset(); setNotice(uploadNotice(job.status)); await load() }
     catch (e) { setError(message(e)) } finally { setBusy(false) }
@@ -113,7 +145,7 @@ export function Queue({ preview, organized = false, guest = false }: { preview: 
     if (preview) { setJobs(current => current.map(job => job.id === releaseJob.id ? { ...job, status: 'PROCESSING', ippJobId: Number(job.id), ippUri: printer.ippUri, printerId: printer.id, printerName: printer.name, submittedAt: new Date().toISOString() } : job)); setReleaseJob(undefined); setNotice(`Job released to ${printer.name}.`); return }
     setError(''); setLoadError(''); try { await api.release(releaseJob.id, printer.id); setReleaseJob(undefined); setNotice(`Job released to ${printer.name}.`); await load() } catch (e) { setError(message(e)) }
   }
-  async function retry(id: string) { if (preview) { setJobs(current => current.map(j => j.id === id ? { ...j, status: 'QUEUED', attempt: j.attempt + 1 } : j)); return } setError(''); setLoadError(''); try { await api.retry(id); await load() } catch (e) { setError(message(e)) } }
+  async function retry(id: string) { if (preview) { setJobs(current => current.map(j => j.id === id ? { ...j, status: isDemo ? 'HELD' : 'QUEUED', attempt: j.attempt + 1 } : j)); return } setError(''); setLoadError(''); try { await api.retry(id); await load() } catch (e) { setError(message(e)) } }
   async function flip(id: string) { const target = jobs.find(job => job.id === id); if (target) setConfirmFlip(target) }
   async function confirmManualFlip(reverse = false) {
     if (!confirmFlip) return
@@ -123,10 +155,14 @@ export function Queue({ preview, organized = false, guest = false }: { preview: 
     setError(''); setLoadError(''); try { await api.flip(id, reverse); setNotice('Even pages submitted to the printer.'); await load() } catch (e) { setError(message(e)) }
   }
   const held = jobs.filter(job => job.status === 'HELD')
-  const pendingPages = quota?.pending ?? held.reduce((sum, job) => sum + job.pages * job.copies, 0)
-  const used = quota?.used ?? 0
+  const pendingPages = isDemo
+    ? jobs.reduce((sum, job) => ['HELD', 'PROCESSING', 'AWAITING_FLIP'].includes(job.status) ? sum + job.pages * job.copies : sum, 0)
+    : quota?.pending ?? held.reduce((sum, job) => sum + job.pages * job.copies, 0)
+  const used = isDemo
+    ? jobs.reduce((sum, job) => job.status === 'COMPLETED' ? sum + job.pages * job.copies : sum, 0)
+    : quota?.used ?? 0
   const limit = quota?.limit ?? 100
-  const remaining = quota?.exempt ? null : quota?.remaining ?? Math.max(0, limit - used - pendingPages)
+  const remaining = quota?.exempt ? null : (isDemo ? undefined : quota?.remaining) ?? Math.max(0, limit - used - pendingPages)
   const usedPct = quota?.exempt || limit <= 0 ? 0 : Math.min(100, Math.round(((used + pendingPages) / limit) * 100))
   const model: QueueModel = { guest, preview, organized, jobs, quota, held, remaining, pendingPages, used, limit, usedPct, busy, ready, error: error || loadError, printers, upload, cancel, release, retry, flip }
   const selectedJob = jobs.find(job => job.id === selectedJobId)
@@ -152,12 +188,16 @@ function Metrics({ model }: { model: QueueModel }) {
 function DropBox({ model }: { model: QueueModel }) {
   return <div className="upload-zone"><Form onSubmit={model.upload}>
     <div className="zone-controls">
-      <label className="zone-target">
+      {isDemo ? <div className="zone-target cursor-default!">
+        <FileText aria-hidden="true" />
+        <strong>Travel guide.pdf</strong>
+        <span className="drop-hint">12-page sample · No files uploaded</span>
+      </div> : <label className="zone-target">
         <span className="upload-icon" aria-hidden="true">↑</span>
         <strong>Drop PDF here</strong>
         <span className="drop-hint">Click or drag · up to 25 MB · {model.guest ? 'prints straight away' : 'held until you release it'}</span>
         <input name="file" type="file" accept="application/pdf,.pdf" required={!model.preview} />
-      </label>
+      </label>}
       <PageSelect options={<>
         <div className="zone-field"><Field>Copies<Input name="copies" type="number" min="1" max="100" defaultValue="1" /></Field></div>
         <div className="zone-field"><Field>Color<Select name="colorMode" defaultValue="MONOCHROME" options={[{ value: "MONOCHROME", label: "Grayscale" }, { value: "COLOR", label: "Color" }]} /></Field></div>

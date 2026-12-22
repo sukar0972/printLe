@@ -161,6 +161,14 @@ address; a custom proxy must do the same. Keep the backend private when trusting
 a proxy. Rate-limit entries expire after two idle minutes and are bounded;
 new keys share an overflow limit when the store is full.
 
+## GitHub Pages demo
+
+The [live demo](https://sukar0972.github.io/printLe/) runs entirely in the browser with sample data. The setup tour simulates configuration. It does not create accounts, store documents or connect to printers.
+
+Build with Node 24 using `npm --prefix web ci` and `npm --prefix web run build:demo`. The output in `web/dist-demo/` uses relative asset paths. The normal production build still uses the printLe server.
+
+GitHub Pages serves the root of the `gh-pages` branch. To update it, replace the generated assets and index there with the contents of `web/dist-demo/`, keeping `.nojekyll` and `LICENSE.txt`. Push the updated branch. Changes to `main` do not automatically publish a demo.
+
 ## Development
 
 Run the frontend locally:
