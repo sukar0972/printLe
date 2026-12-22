@@ -35,6 +35,9 @@ class IppTransportTest {
         try {
             Files.write(file, new byte[]{4, 5, 6});
             String origin = "http://127.0.0.1:" + server.getAddress().getPort();
+            assertThrows(DirectIppClient.IppException.class, () ->
+                transport.exchange(URI.create(origin), new byte[]{1}, null, "Basic test"));
+            assertEquals(0, requests.get());
             assertArrayEquals(new byte[]{1, 2, 3, 4, 5, 6}, transport.exchange(URI.create(origin), new byte[]{1, 2, 3}, file));
             assertThrows(DirectIppClient.IppException.class, () -> transport.exchange(URI.create(origin + "/failure"), new byte[]{1}, null));
             assertEquals(2, requests.get());

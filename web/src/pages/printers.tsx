@@ -1,3 +1,4 @@
+import { PrinterAuth, printerAuthProblem, type PrinterLogin } from '@/components/printer-auth'
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react'
 import type { ColumnDef, PaginationState, RowSelectionState, SortingState } from '@tanstack/react-table'
 import { useTable } from '@tanstack/react-table'
@@ -29,6 +30,11 @@ export function PrinterAdmin({ preview }: { preview: boolean }) {
   const [statusFilter, setStatusFilter] = useState('ALL')
   const [capabilityFilter, setCapabilityFilter] = useState('ALL')
   const [selected, setSelected] = useState<Printer>()
+  const [printerUri, setPrinterUri] = useState('')
+  const [login, setLogin] = useState<PrinterLogin>()
+  const [target, setTarget] = useState<Printer>()
+  const dialogTitle = target ? 'Printer credentials' : 'Add printer'
+  const authBlocked = !!login && !!printerAuthProblem(printerUri)
   const [addingIpp, setAddingIpp] = useState(false)
   const [ippError, setIppError] = useState('')
   const [connectingIpp, setConnectingIpp] = useState(false)
@@ -43,14 +49,31 @@ export function PrinterAdmin({ preview }: { preview: boolean }) {
   }, [preview])
   useEffect(() => { void load() }, [load])
   async function sync() { setBusy(true); setError(''); try { if (!preview) setPrinters(await api.syncPrinters()) } catch (e) { setError(message(e)) } finally { setBusy(false) } }
+  function closeAdd() {
+    setTarget(undefined)
+    setAddingIpp(false)
+    setLogin(undefined)
+    setPrinterUri('')
+  }
+  async function removeLogin() {
+    if (!target || authBlocked || !window.confirm(`Remove saved credentials for ${target.name}?`)) return
+    setConnectingIpp(true); setIppError('')
+    try { await api.updatePrinterLogin(target.id); closeAdd() }
+    catch (e) { setIppError(message(e)) } finally { setConnectingIpp(false) }
+  }
   async function addIpp(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (authBlocked) return
     const form = new FormData(event.currentTarget)
     setConnectingIpp(true); setIppError('')
     try {
       if (preview) { setIppError('Leave preview and sign in as an administrator to connect a real printer.'); return }
-      const printer = await api.addIppPrinter(String(form.get('name')), String(form.get('uri')))
-      setPrinters(current => [...current, printer]); setAddingIpp(false)
+      if (target) {
+        if (login) { await api.updatePrinterLogin(target.id, login); closeAdd() }
+        return
+      }
+      const printer = await api.addIppPrinter(String(form.get('name')), printerUri.trim(), login)
+      setPrinters(current => [...current, printer]); closeAdd()
     } catch (e) { setIppError(message(e)) } finally { setConnectingIpp(false) }
   }
   async function edit(printer: Printer) { setSelected(printer); try { setRules(preview ? [] : await api.printerAcl(printer.id)) } catch (e) { setError(message(e)) } }
@@ -124,6 +147,10 @@ export function PrinterAdmin({ preview }: { preview: boolean }) {
         <DropdownMenuTrigger className="row-menu-trigger" aria-label={`Manage ${row.original.name}`}><MoreHorizontal /></DropdownMenuTrigger>
         <DropdownMenuContent>
           <DropdownMenuItem onSelect={() => edit(row.original)}>Edit printer</DropdownMenuItem>
+          {!preview && row.original.ippUri?.toLowerCase().startsWith('ipps://') && <DropdownMenuItem onSelect={() => {
+            setTarget(row.original); setPrinterUri(row.original.ippUri ?? '')
+            setLogin({ username: '', password: '' }); setIppError(''); setAddingIpp(true)
+          }}>Printer credentials</DropdownMenuItem>}
         </DropdownMenuContent>
       </DropdownMenu>,
     },
@@ -186,15 +213,22 @@ export function PrinterAdmin({ preview }: { preview: boolean }) {
       )}
     </div>
 
-    {addingIpp && <AppDialog label="Add printer" onClose={() => { if (!connectingIpp) setAddingIpp(false) }}>
-      <DialogHeader layout="split"><DialogTitle>Add printer</DialogTitle><Button size="sm" type="button" variant="outline" disabled={connectingIpp} onClick={() => setAddingIpp(false)}>Close</Button></DialogHeader>
-      <p>Connect a network printer that accepts PDFs.</p>
+    {addingIpp && <AppDialog label={dialogTitle} onClose={() => { if (!connectingIpp) closeAdd() }}>
+      <DialogHeader layout="split"><DialogTitle>{dialogTitle}</DialogTitle><Button size="sm" type="button" variant="outline" disabled={connectingIpp} onClick={closeAdd}>Close</Button></DialogHeader>
+      <p>{target ? `${target.name} · ${printerUri}` : 'Connect a network printer that accepts PDFs.'}</p>
       <Form onSubmit={addIpp}>
+        {!target && <>
         <Field>Name<Input name="name" required maxLength={120} placeholder="Office printer" /></Field>
-        <Field>Printer link<Input name="uri" required maxLength={1024} placeholder="ipp://192.168.1.50/ipp/print" /></Field>
-        <p className="muted">Supports ipp://, ipps://, http:// and https://. Printers that need a password aren't supported yet.</p>
+        <Field>Printer link<Input name="uri" value={printerUri} onChange={event => {
+          setPrinterUri(event.target.value)
+          if (login) setLogin({ username: '', password: '' })
+        }} required maxLength={1024} placeholder="ipp://192.168.1.50/ipp/print" /></Field>
+        <p className="muted">Supports ipp://, ipps://, http:// and https://.</p></>}
+        {!preview && <PrinterAuth replace={!!target} uri={printerUri} login={login} onChange={setLogin} />}
         {ippError && <p className="error" role="alert">{ippError}</p>}
-        <DialogFooter><Button type="submit" disabled={connectingIpp}>{connectingIpp ? 'Checking printer…' : 'Check and add printer'}</Button></DialogFooter>
+        <DialogFooter>
+          {target && <Button type="button" variant="outline" disabled={connectingIpp || authBlocked} onClick={removeLogin}>Remove credentials</Button>}
+          <Button type="submit" disabled={connectingIpp || authBlocked}>{connectingIpp ? 'Checking printer…' : target ? 'Check and save' : 'Check and add printer'}</Button></DialogFooter>
       </Form>
     </AppDialog>}
     {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}

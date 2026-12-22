@@ -195,9 +195,16 @@ public class JobService {
                 temporary = true;
                 Files.write(payload, bytes);
             }
+            io.printle.ipp.DirectIppClient.Submission submission;
             attempted = true;
+            try {
+                submission = ipp.submit(prepared, prepared.staged() ? null : payload);
+            } catch (io.printle.ipp.DirectIppClient.AuthenticationRejected refused) {
+                // A 401 on Print-Job or Create-Job confirms no job was accepted.
+                attempted = false;
+                throw refused;
+            }
             if (prepared.staged()) {
-                var submission = ipp.submit(prepared, null);
                 if (!submissionPending(plan)) return commitSubmission(plan, submission);
                 if (submission.colorRejected()) rejectColor(plan, submission);
                 try {
@@ -209,17 +216,11 @@ public class JobService {
                 }
                 return commitSubmission(plan, submission);
             } else {
-                var remote = ipp.submit(prepared, payload);
-                if (remote.colorRejected()) rejectColor(plan, remote);
-                return commitSubmission(plan, remote);
+                if (submission.colorRejected()) rejectColor(plan, submission);
+                return commitSubmission(plan, submission);
             }
         } catch (IOException | RuntimeException e) {
-            if (!attempted) transactions.execute(tx -> {
-                var current = ownedJob(plan.email(), plan.jobId());
-                if (current.getStatus() == JobStatus.SUBMISSION_UNKNOWN && plan.key().equals(current.getSubmissionKey()))
-                    current.restoreBeforeSubmission(plan.phase());
-                return null;
-            });
+            if (!attempted) restoreSubmission(plan);
             if (e instanceof RuntimeException runtime) throw runtime;
             throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Could not prepare manual duplex pages", e);
         } finally {

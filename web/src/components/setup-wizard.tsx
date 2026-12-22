@@ -1,3 +1,4 @@
+import { PrinterAuth, printerAuthProblem, type PrinterLogin } from '@/components/printer-auth'
 import { useEffect, useState, type ReactNode } from 'react'
 import { Check, Copy, Lock, Printer as PrinterIcon } from 'lucide-react'
 import { api, type DiscoveredPrinter, type InstanceSettings, type Printer, type SignupMode } from '@/api'
@@ -51,6 +52,7 @@ export function SetupWizard({ preview = false, onDone }: { preview?: boolean; on
   const [found, setFound] = useState<DiscoveredPrinter[]>([])
   const [existing, setExisting] = useState<Printer[]>([])
   const [choice, setChoice] = useState('')
+  const [login, setLogin] = useState<PrinterLogin>()
   const [link, setLink] = useState('')
   const [printer, setPrinter] = useState<Printer>()
 
@@ -90,7 +92,7 @@ export function SetupWizard({ preview = false, onDone }: { preview?: boolean; on
 
   useEffect(() => { if (step === 'printer' && !scanning && found.length === 0 && existing.length === 0) void search() }, [step]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  function go(next: Step) { setError(''); setStep(next) }
+  function go(next: Step) { setLogin(undefined); setError(''); setStep(next) }
 
   async function choosePrinter() {
     if (choice.startsWith('existing:')) {
@@ -109,7 +111,7 @@ export function SetupWizard({ preview = false, onDone }: { preview?: boolean; on
     setError('')
     try {
       // Adding checks the printer answers, so a wrong link fails here with a clear message.
-      const added = await api.addIppPrinter(name, uri)
+      const added = await api.addIppPrinter(name, uri, login)
       setExisting(current => [...current, added])
       setChoice(`existing:${added.id}`)
       setPrinter(added)
@@ -221,6 +223,8 @@ export function SetupWizard({ preview = false, onDone }: { preview?: boolean; on
   }
 
   if (step === 'printer') {
+    const uri = choice === 'link' ? link : choice.slice(6)
+    const choose = (value: string) => { setLogin(undefined); setChoice(value) }
     body = <>
       <Heading title="Add your printer" lede="Make sure the printer is switched on and connected to the same network as printLe." />
       <div className="text-muted-foreground flex items-center gap-2 text-sm" aria-live="polite">
@@ -229,18 +233,19 @@ export function SetupWizard({ preview = false, onDone }: { preview?: boolean; on
           : <>{found.length ? `Found ${found.length} ${found.length === 1 ? 'printer' : 'printers'}.` : 'No printers found automatically.'}<button type="button" className="text-brand font-medium underline-offset-4 hover:underline" onClick={() => void search()}>Search again</button></>}
       </div>
       {!scanning && <div className="grid gap-2" role="radiogroup" aria-label="Printer">
-        {existing.map(item => <PrinterChoice key={item.id} value={`existing:${item.id}`} choice={choice} onChoose={setChoice} title={item.name} detail={item.ippUri ?? ''} encrypted={/^ipps:/i.test(item.ippUri ?? '')} note="Already added" />)}
-        {found.map(item => <PrinterChoice key={item.uri} value={`found:${item.uri}`} choice={choice} onChoose={setChoice} title={item.name} detail={item.uri} encrypted={item.encrypted} note={item.color ? 'Color' : 'Black & white'} />)}
-        <PrinterChoice value="link" choice={choice} onChoose={setChoice} title="My printer isn't listed" detail="Type its link instead" />
+        {existing.map(item => <PrinterChoice key={item.id} value={`existing:${item.id}`} choice={choice} onChoose={choose} title={item.name} detail={item.ippUri ?? ''} encrypted={/^ipps:/i.test(item.ippUri ?? '')} note="Already added" />)}
+        {found.map(item => <PrinterChoice key={item.uri} value={`found:${item.uri}`} choice={choice} onChoose={choose} title={item.name} detail={item.uri} encrypted={item.encrypted} note={item.color ? 'Color' : 'Black & white'} />)}
+        <PrinterChoice value="link" choice={choice} onChoose={choose} title="My printer isn't listed" detail="Type its link instead" />
       </div>}
       {!scanning && choice === 'link' && <div className="grid gap-2">
         <Label htmlFor="wizard-printer-link">Printer link</Label>
         <p className="text-muted-foreground m-0 text-xs">Supports ipp://, ipps://, http:// and https:// links, for example ipps://192.168.1.50/ipp/print</p>
-        <Input id="wizard-printer-link" value={link} placeholder="ipps://192.168.1.50/ipp/print" autoComplete="off" spellCheck={false} aria-invalid={Boolean(linkProblem) || undefined} onChange={event => setLink(event.target.value)} />
+        <Input id="wizard-printer-link" value={link} placeholder="ipps://192.168.1.50/ipp/print" autoComplete="off" spellCheck={false} aria-invalid={Boolean(linkProblem) || undefined} onChange={event => { setLink(event.target.value); if (login) setLogin({ username: '', password: '' }) }} />
         {linkProblem && <p className="text-destructive m-0 text-sm" role="alert">{linkProblem}</p>}
       </div>}
+      {!preview && !scanning && !choice.startsWith('existing:') && <PrinterAuth uri={uri} login={login} onChange={setLogin} />}
     </>
-    const ready = !scanning && (choice.startsWith('existing:') || choice.startsWith('found:') || (choice === 'link' && PRINTER_LINK.test(link.trim())))
+    const ready = !scanning && (!login || (!printerAuthProblem(uri) && !!login.username.trim() && !!login.password.trim())) && (choice.startsWith('existing:') || choice.startsWith('found:') || (choice === 'link' && PRINTER_LINK.test(link.trim())))
     primary = { label: busy ? 'Connecting…' : 'Continue', disabled: !ready || busy, action: () => void choosePrinter() }
   }
 

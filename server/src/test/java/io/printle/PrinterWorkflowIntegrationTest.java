@@ -28,7 +28,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@SpringBootTest
+@SpringBootTest(properties = "printle.printer-key=1212121212121212121212121212121212121212121212121212121212121212")
 @org.springframework.context.annotation.Import(io.printle.PostgresTestConfiguration.class)
 @AutoConfigureMockMvc
 class PrinterWorkflowIntegrationTest {
@@ -36,6 +36,42 @@ class PrinterWorkflowIntegrationTest {
     @MockitoBean DirectIppClient node;
     @Autowired PrinterRepository printers;
     @Autowired AppUserRepository users;
+
+    @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
+
+    @Test @WithMockUser(username = "admin@test.local", roles = "ADMIN")
+    void requiresBothTlsLinksAndKeepsPrinterCredentialsPrivate() throws Exception {
+        String body = """
+            {"name":"Secure","uri":"https://secure.example/ipp/print","username":"printer-login","password":"private-value"}
+            """;
+        mvc.perform(post("/api/printers/ipp").with(csrf()).header("X-Forwarded-Proto", "https")
+            .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isBadRequest());
+        for (String scheme : List.of("ipp", "http")) {
+            mvc.perform(post("/api/printers/ipp").secure(true).with(csrf())
+                .contentType(MediaType.APPLICATION_JSON).content(body.replace("https:", scheme + ":")))
+                .andExpect(status().isBadRequest());
+        }
+        String endpoint = "ipps://secure.example:443/ipp/print";
+        var caps = node.inspect("ipp://mock-color/ipp/print");
+        when(node.inspect(eq(endpoint), any(byte[].class))).thenReturn(caps);
+        mvc.perform(post("/api/printers/ipp").secure(true).with(csrf())
+            .contentType(MediaType.APPLICATION_JSON).content(body))
+            .andExpect(status().isCreated()).andExpect(jsonPath("$.ippUri").value(endpoint))
+            .andExpect(jsonPath("$.username").doesNotExist()).andExpect(jsonPath("$.password").doesNotExist())
+            .andExpect(jsonPath("$.encryptedCredentials").doesNotExist());
+        byte[] stored = jdbc.queryForObject("select encrypted_credentials from printer where ipp_uri=?", byte[].class, endpoint);
+        org.junit.jupiter.api.Assertions.assertNotNull(stored);
+        String path = "/api/printers/" + printers.findByIppUri(endpoint).orElseThrow().getId() + "/credentials";
+        mvc.perform(put(path).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isBadRequest());
+        mvc.perform(put(path).secure(true).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(body.replace("private-value", "next-value")))
+            .andExpect(status().isNoContent());
+        org.junit.jupiter.api.Assertions.assertFalse(java.util.Arrays.equals(stored,
+            jdbc.queryForObject("select encrypted_credentials from printer where ipp_uri=?", byte[].class, endpoint)));
+        mvc.perform(delete(path).secure(true).with(csrf())).andExpect(status().isNoContent());
+        org.junit.jupiter.api.Assertions.assertNull(jdbc.queryForObject(
+            "select encrypted_credentials from printer where ipp_uri=?", byte[].class, endpoint));
+        org.junit.jupiter.api.Assertions.assertFalse(new String(stored, java.nio.charset.StandardCharsets.ISO_8859_1).contains("private-value"));
+    }
 
     @BeforeEach void profiles() {
         register("mock-color", "Color Lab", true, true, "ONLINE", List.of());
@@ -72,7 +108,10 @@ class PrinterWorkflowIntegrationTest {
         var job = upload("color-capability.pdf", 2, "COLOR", "ONE_SIDED");
         mvc.perform(post("/api/jobs/{id}/release", job).queryParam("printerId", monoId).with(csrf()))
             .andExpect(status().isConflict());
-        when(node.submit(any(), any())).thenReturn(new DirectIppClient.Submission(91, "ipp://mock-color/ipp/print", "completed", "none"));
+        when(node.submit(any(), any())).thenThrow(new DirectIppClient.AuthenticationRejected())
+            .thenReturn(new DirectIppClient.Submission(91, "ipp://mock-color/ipp/print", "completed", "none"));
+        mvc.perform(post("/api/jobs/{id}/release", job).queryParam("printerId", colorId).with(csrf()))
+            .andExpect(status().isBadGateway());
         mvc.perform(post("/api/jobs/{id}/release", job).queryParam("printerId", colorId).with(csrf()))
             .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("COMPLETED"))
             .andExpect(jsonPath("$.estimatedCost").value(0.50)).andExpect(jsonPath("$.costRateVersion").value(2));

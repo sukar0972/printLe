@@ -5,6 +5,15 @@ import org.springframework.mock.web.MockHttpServletRequest;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ClientAddressResolverTest {
+    @Test void trustsHttpsOnlyFromTheConfiguredPeer() {
+        var resolver = new ClientAddressResolver("127.0.0.1");
+        var request = request("192.168.1.99", "203.0.113.4");
+        request.addHeader("X-Forwarded-Proto", "https");
+        assertFalse(resolver.isSecure(request));
+        request.setRemoteAddr("127.0.0.1");
+        assertTrue(resolver.isSecure(request));
+    }
+
     @Test void ignoresSpoofedHeadersFromAnUntrustedPeer() {
         var request = request("192.168.1.99", "203.0.113.4");
         assertEquals("192.168.1.99", new ClientAddressResolver("127.0.0.1").resolve(request));

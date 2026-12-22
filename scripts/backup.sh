@@ -30,3 +30,4 @@ date -u +%FT%TZ > "$destination/created-at.txt"
 restart
 trap - EXIT INT TERM
 echo "Backup written to $destination"
+echo "Back up the printer_key volume separately to restore saved printer logins." >&2

@@ -56,8 +56,19 @@ multiplied by the number of copies.
 Manual duplex prints odd pages first, waits for you to reload the stack, then
 prints even pages. The confirmation offers reverse order for printers that need it.
 
-IPPS verifies certificates. Printer authentication and document conversion are
-not supported. An empty printer ACL permits all users; configure the policy to
+For printers using HTTP Basic authentication, open printLe over HTTPS and use
+an `ipps://` or `https://` printer link with a trusted certificate. Select **Use printer
+username and password** and enter a dedicated print-only account. Keep credentials
+out of the link. Use **Printer credentials** in the printer menu to replace or remove them.
+A host proxy must overwrite `X-Forwarded-Proto` with the actual scheme. Set
+`PRINTLE_PROXY_ON_HOST=true`, `PRINTLE_PORT=127.0.0.1:8080` and `PRINTLE_SECURE_COOKIES=true`
+when using that configuration. Only proxies on the Docker host are trusted by this setup.
+printLe requests Validate-Job when supported. Some printers allow this check anonymously,
+so print a test page after saving. Compose generates an encryption key automatically.
+Outside Compose, provide a random 32-byte key as 64 hex digits in `printle.printer-key`.
+
+Document conversion is unsupported. Everyone allowed to print shares the printer
+account. An empty printer ACL permits all users. Configure the policy to
 restrict access. Unconfirmed submissions are not automatically sent again.
 
 Run `docker compose up -d --build` for the IPP-only stack. When upgrading,

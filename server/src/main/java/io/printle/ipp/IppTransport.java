@@ -39,13 +39,24 @@ public class IppTransport {
     }
 
     byte[] exchange(URI target, byte[] header, Path file) throws IOException {
+        return exchange(target, header, file, null);
+    }
+
+    byte[] exchange(URI target, byte[] header, Path file, String authorization) throws IOException {
         var request = new HttpPost(target);
+        if (authorization != null) {
+            if (!"https".equalsIgnoreCase(target.getScheme()))
+                throw new DirectIppClient.IppException("Printer authentication requires HTTPS");
+            request.setHeader("Authorization", authorization);
+        }
         request.setHeader("Accept", "application/ipp");
         long length = header.length + (file == null ? 0 : Files.size(file));
         try (var body = file == null ? new ByteArrayInputStream(header)
                 : new SequenceInputStream(new ByteArrayInputStream(header), Files.newInputStream(file))) {
             request.setEntity(new InputStreamEntity(body, length, ContentType.create("application/ipp")));
             return http.execute(request, response -> {
+                if (response.getCode() == 401)
+                    throw new DirectIppClient.AuthenticationRejected();
                 if (response.getCode() != 200) throw new DirectIppClient.IppException(
                     "Printer returned HTTP " + response.getCode() + "; check its URL, access policy, and TLS certificate");
                 if (response.getEntity() == null) throw new DirectIppClient.IppException("Printer returned an empty response");

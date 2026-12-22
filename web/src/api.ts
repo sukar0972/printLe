@@ -95,7 +95,11 @@ export const api = {
   retry: (id: string) => request<Job>(`/api/jobs/${id}/retry`, { method: 'POST' }),
   flip: (id: string, reverse = false) => request<Job>(`/api/jobs/${id}/flip?reverse=${reverse}`, { method: 'POST' }),
   printers: () => request<Printer[]>('/api/printers'),
-  addIppPrinter: (name: string, uri: string) => request<Printer>('/api/printers/ipp', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, uri }) }),
+  updatePrinterLogin: (id: string, login?: { username: string; password: string }) =>
+    request<void>(`/api/printers/${id}/credentials`, login
+      ? { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(login) }
+      : { method: 'DELETE' }),
+  addIppPrinter: (name: string, uri: string, login?: { username: string; password: string }) => request<Printer>('/api/printers/ipp', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, uri, ...login }) }),
   syncPrinters: () => request<Printer[]>('/api/printers/sync', { method: 'POST' }),
   updatePrinter: (id: string, body: object) => request<Printer>(`/api/printers/${id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
   printerAcl: (id: string) => request<AclRule[]>(`/api/printers/${id}/acl`),

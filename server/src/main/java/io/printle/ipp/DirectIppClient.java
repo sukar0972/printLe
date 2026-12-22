@@ -20,7 +20,12 @@ public class DirectIppClient {
     private final IppTransport transport;
     private final AtomicInteger sequence = new AtomicInteger();
 
-    public DirectIppClient(IppTransport transport) { this.transport = transport; }
+    private final PrinterCredentials credentials;
+
+    public DirectIppClient(IppTransport transport, PrinterCredentials credentials) {
+        this.transport = transport;
+        this.credentials = credentials;
+    }
 
     public static String validateUri(String value) {
         try {
@@ -82,7 +87,9 @@ public class DirectIppClient {
         return URI.create(httpScheme + "://" + uri.getRawAuthority() + (uri.getPort() < 0 ? ":631" : "") + path);
     }
 
-    public Capabilities inspect(String endpoint) {
+    public Capabilities inspect(String endpoint) { return inspect(endpoint, null); }
+
+    public Capabilities inspect(String endpoint, byte[] supplied) {
         var opAttrs = List.<Attribute<?>>of(
             Types.requestedAttributes.of(
                 "printer-name", "printer-location", "printer-state", "printer-state-reasons",
@@ -92,7 +99,7 @@ public class DirectIppClient {
             )
         );
         var request = packet(Operation.getPrinterAttributes, endpoint, null, opAttrs);
-        var response = exchange(endpoint, request, null);
+        var response = exchange(endpoint, request, null, supplied);
 
         var formats = response.getStrings(Tag.printerAttributes, Types.documentFormatSupported);
         if (!formats.contains("application/pdf"))
@@ -102,6 +109,11 @@ public class DirectIppClient {
         var operations = opEnums.stream().map(Operation::getCode).toList();
         if (!(operations.contains(2) || operations.containsAll(List.of(5, 6))) || !operations.containsAll(List.of(8, 9)))
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "This printer must support Print-Job (or Create-Job/Send-Document), Get-Job-Attributes, and Cancel-Job");
+
+        if (supplied != null && operations.contains(Operation.validateJob.getCode())) {
+            var validation = packet(Operation.validateJob, endpoint, null, List.of(Types.documentFormat.of("application/pdf")));
+            exchange(endpoint, validation, null, supplied);
+        }
 
         String name = response.getString(Tag.printerAttributes, Types.printerName);
         if (name == null || name.isBlank()) name = "IPP printer";
@@ -267,20 +279,25 @@ public class DirectIppClient {
     }
 
     private IppPacket exchange(String endpoint, IppPacket packet, Path file) {
+        return exchange(endpoint, packet, file, null);
+    }
+
+    private IppPacket exchange(String endpoint, IppPacket packet, Path file, byte[] supplied) {
         try {
             var target = transportUri(URI.create(validateUri(endpoint)));
             var baos = new ByteArrayOutputStream();
             packet.write(baos);
-            byte[] bytes = transport.exchange(target, baos.toByteArray(), file);
+            String authorization = credentials.authorization(endpoint, supplied);
+            byte[] bytes = transport.exchange(target, baos.toByteArray(), file, authorization);
             var resPacket = IppPacket.parse(new ByteArrayInputStream(bytes));
             if (resPacket.getRequestId() != packet.getRequestId()) throw new IppException("Invalid IPP response header");
             int code = resPacket.getCode();
             if (code > 0x00ff) {
-                String message = resPacket.getString(Tag.operationAttributes, Types.statusMessage);
+                String message = authorization == null ? resPacket.getString(Tag.operationAttributes, Types.statusMessage) : null;
                 throw new IppException("Printer rejected the IPP request (0x" + Integer.toHexString(code) + "): " + (message != null ? message : "unsupported operation or settings"));
             }
             return resPacket;
-        } catch (IppException e) { throw e; }
+        } catch (ResponseStatusException e) { throw e; }
         catch (Exception e) { throw new IppException("Could not communicate with the IPP printer; check its address, network access, and TLS certificate"); }
     }
 
@@ -307,6 +324,10 @@ public class DirectIppClient {
         return false;
     }
     public record IppStatus(int jobId, String state, String reasons) {}
+
+    public static final class AuthenticationRejected extends IppException {
+        public AuthenticationRejected() { super("Printer authentication failed. Check the credentials and HTTP Basic support."); }
+    }
 
     public static class IppException extends ResponseStatusException {
         public IppException(String message) { super(HttpStatus.BAD_GATEWAY, message); }

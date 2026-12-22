@@ -15,3 +15,9 @@ To restore, use a fresh deployment running the same application version:
 
 Validate restores in disposable volumes first. Keep the database and job files
 from the same backup. CUPS state is no longer part of a printLe backup.
+
+## Printer credentials
+
+Back up the `printer_key` volume securely and separately from the database.
+The backup script does not include it. Restore it before starting the server,
+or re-enter each printer login through **Printer credentials** after restoring.
