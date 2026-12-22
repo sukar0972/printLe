@@ -9,21 +9,36 @@ public class PrinterService {
     private final PrinterRepository printers;
     private final io.printle.ipp.DirectIppClient ipp;
     private final TransactionTemplate transactions;
-    public PrinterService(PrinterRepository printers, io.printle.ipp.DirectIppClient ipp, org.springframework.transaction.PlatformTransactionManager transactionManager) {
+    private final io.printle.ipp.PrinterCredentials credentials;
+    public PrinterService(PrinterRepository printers, io.printle.ipp.DirectIppClient ipp, org.springframework.transaction.PlatformTransactionManager transactionManager,
+                          io.printle.ipp.PrinterCredentials credentials) {
+        this.credentials = credentials;
         this.printers = printers; this.ipp = ipp;
         this.transactions = new TransactionTemplate(transactionManager);
     }
 
-    public Printer addIpp(String name, String uri) {
+    public Printer addIpp(String name, String uri, String username, String password) {
         String endpoint = io.printle.ipp.DirectIppClient.validateUri(uri);
         if (printers.findByIppUri(endpoint).isPresent()) throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.CONFLICT, "This IPP printer is already registered");
-        var caps = ipp.inspect(endpoint);
+        byte[] sealed = username == null && password == null ? null : credentials.seal(endpoint, username, password);
+        var caps = sealed == null ? ipp.inspect(endpoint) : ipp.inspect(endpoint, sealed);
         return transactions.execute(tx -> {
             if (printers.findByIppUri(endpoint).isPresent()) throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.CONFLICT, "This IPP printer is already registered");
             var printer = new Printer(name, "Direct IPP printer");
             printer.connectIpp(endpoint, caps);
-            return printers.save(printer);
+            var saved = printers.saveAndFlush(printer);
+            if (sealed != null) credentials.store(endpoint, sealed);
+            return saved;
         });
+    }
+
+    public void changeCredentials(java.util.UUID id, String username, String password) {
+        var printer = printers.findById(id).orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND));
+        String endpoint = io.printle.ipp.DirectIppClient.validateUri(printer.getIppUri());
+        byte[] sealed = username == null && password == null ? null : credentials.seal(endpoint, username, password);
+        // Probe replacements before saving. Some printers allow anonymous probes. Removal must work offline.
+        if (sealed != null) ipp.inspect(endpoint, sealed);
+        credentials.store(endpoint, sealed);
     }
 
     /** Sends a one-page PDF so an admin can see the printer really works. Returns the printer's job ID. */

@@ -5,10 +5,19 @@ services:
     network_mode: none
     environment:
       PASSWORD: ${PRINTLE_DATABASE_PASSWORD:-}
-    volumes: [db_credentials:/credentials, postgres_data:/existing:ro]
+    volumes: [db_credentials:/credentials, postgres_data:/existing:ro, printer_key:/printer-key]
     entrypoint: ["/bin/sh", "-ec"]
     command:
       - |
+        umask 077
+        key=/printer-key/printle.printer-key
+        if [ ! -s "$$key" ]; then
+          od -An -N32 -tx1 /dev/urandom | tr -d ' \n' > "$$key.tmp"
+          test "$$(wc -c < "$$key.tmp")" -eq 64
+          chown 10001 "$$key.tmp"
+          chmod 400 "$$key.tmp"
+          mv "$$key.tmp" "$$key"
+        fi
         file=/credentials/spring.datasource.password
         if [ -s "$$file" ]; then
           if [ -n "$$PASSWORD" ] && [ "$$PASSWORD" != "$$(cat "$$file")" ]; then
@@ -21,7 +30,6 @@ services:
           echo "Existing database detected. Restore db_credentials or set the original PRINTLE_DATABASE_PASSWORD." >&2
           exit 1
         fi
-        umask 077
         if [ -n "$$PASSWORD" ]; then
           printf '%s' "$$PASSWORD" > "$$file.tmp"
         else
@@ -53,7 +61,7 @@ services:
     environment:
       PRINTLE_DATABASE_URL: jdbc:postgresql://postgres:5432/printle
       PRINTLE_DATABASE_USER: printle
-      SPRING_CONFIG_IMPORT: configtree:/credentials/
+      SPRING_CONFIG_IMPORT: configtree:/credentials/,configtree:/printer-key/
       PRINTLE_BOOTSTRAP_ADMIN_EMAIL: ${PRINTLE_BOOTSTRAP_ADMIN_EMAIL:-admin@printle.local}
       PRINTLE_BOOTSTRAP_ADMIN_PASSWORD: ${PRINTLE_BOOTSTRAP_ADMIN_PASSWORD:-}
       PRINTLE_DEFAULT_MONTHLY_PAGE_QUOTA: ${PRINTLE_DEFAULT_MONTHLY_PAGE_QUOTA:-100}
@@ -65,7 +73,7 @@ services:
       PRINTLE_SECURE_COOKIES: ${PRINTLE_SECURE_COOKIES:-false}
       PRINTLE_SIMPLE_MODE: ${PRINTLE_SIMPLE_MODE:-false}
       PRINTLE_TRUSTED_PROXIES: web
-    volumes: [job_data:/var/lib/printle/jobs, db_credentials:/credentials:ro]
+    volumes: [job_data:/var/lib/printle/jobs, db_credentials:/credentials:ro, printer_key:/printer-key:ro]
     depends_on:
       postgres: { condition: service_healthy }
     healthcheck:
@@ -91,6 +99,7 @@ services:
     networks: [edge, backend]
 
 volumes:
+  printer_key:
   db_credentials:
   postgres_data:
   job_data:

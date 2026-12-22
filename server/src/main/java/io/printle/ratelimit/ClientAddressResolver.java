@@ -26,6 +26,11 @@ public final class ClientAddressResolver {
         catch (UnknownHostException e) { return peer; }
     }
 
+    public boolean isSecure(HttpServletRequest request) {
+        return request.isSecure() || (trusted(request.getRemoteAddr())
+            && "https".equalsIgnoreCase(request.getHeader("X-Forwarded-Proto")));
+    }
+
     private boolean trusted(String peer) {
         for (String proxy : trustedProxies) {
             try {
